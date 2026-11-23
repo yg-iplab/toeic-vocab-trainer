@@ -1,12 +1,16 @@
 // ホーム画面（上で「単語」「文法」を切り替える。記録は1つのまま）
 import { useState } from "react";
 import { saveSettings } from "../data/db";
+import { formatDuration, studyTimeSummary } from "../data/pace";
 import { dayStats, logsOfDeck, newIntroducedOn, unit } from "../data/stats";
 import { daysUntil, formatDayJa, localDay, streakDays } from "../lib/date";
 import { dailyLeft, poolOf } from "../srs/session";
+import type { MockSet } from "../data/exam";
 import { deckSettings, type Deck, type KinfreFormat, type Round } from "../types";
 import { BackupPlaceHint, ProgressBar } from "./components";
-import { backupDoneMessage } from "./Settings";
+import { ExamCard } from "./Exam";
+import { DeckProgressCard, ScoreSummaryCard } from "./Progress";
+import { backupDoneMessage, type BackupDone } from "./Settings";
 import type { Store } from "./store";
 
 const BACKUP_REMIND_DAYS = 3;
@@ -24,6 +28,8 @@ export function Home({
   onBackup,
   onGoSettings,
   onOpenTips,
+  onOpenScore,
+  onStartExam,
 }: {
   store: Store;
   activeRound?: Round;
@@ -32,9 +38,11 @@ export function Home({
   onExtra: () => void; // 今日の分が終わったあと、期限前の語を追加で回す
   onContinueRound: (r: Round) => void;
   onNewRound: () => void;
-  onBackup: () => Promise<string | null>; // 書き出したファイル名（キャンセルなら null）
+  onBackup: () => Promise<BackupDone | null>; // 書き出したファイル名と渡し方（キャンセルなら null）
   onGoSettings: () => void;
   onOpenTips: () => void;
+  onOpenScore: () => void; // いまの実力の目安（v0.10〜）
+  onStartExam: (set: MockSet) => void; // Part 5 タイマー模試（v0.11〜）
 }) {
   const now = Date.now();
   const today = localDay(now);
@@ -60,7 +68,7 @@ export function Home({
     store.logs.map((l) => l.day),
     now,
   );
-  const studied = pool.filter((i) => (store.cards.get(i.id)?.status ?? "new") !== "new").length;
+  const studyToday = studyTimeSummary(store.logs, now).today; // 単語と文法の合計（v0.11〜）
   const missedEver = pool.filter((i) => (store.cards.get(i.id)?.miss_count ?? 0) > 0).length;
   const hasItems = store.items.some((i) => i.deck === deck);
 
@@ -68,8 +76,8 @@ export function Home({
   const needBackup = store.logs.length > 0 && (daysSinceBackup === null || daysSinceBackup >= BACKUP_REMIND_DAYS);
   const [backupDone, setBackupDone] = useState<string | null>(null);
   const backup = async () => {
-    const name = await onBackup();
-    if (name) setBackupDone(backupDoneMessage(name, settings.backupPlace));
+    const done = await onBackup();
+    if (done) setBackupDone(backupDoneMessage(done.name, settings.backupPlace, done.via));
   };
 
   const update = async (patch: Partial<typeof settings>) => {
@@ -205,6 +213,8 @@ export function Home({
             )}
           </section>
 
+          {deck === "deru1000" && <ExamCard store={store} onStart={onStartExam} />}
+
           {deck === "deru1000" && (
             <section className="card">
               <h2>解き方</h2>
@@ -220,16 +230,18 @@ export function Home({
             </section>
           )}
 
+          <DeckProgressCard store={store} deck={deck} />
+
+          <ScoreSummaryCard store={store} onOpen={onOpenScore} />
+
           <section className="card stats-row">
             <div>
               <b>{streak}</b>
               <span>連続日数</span>
             </div>
             <div>
-              <b>
-                {studied}/{pool.length}
-              </b>
-              <span>解いた{deck === "deru1000" ? "問題" : "語"}</span>
+              <b>{formatDuration(studyToday)}</b>
+              <span>今日の学習時間</span>
             </div>
             <div>
               <b>{missedEver}</b>

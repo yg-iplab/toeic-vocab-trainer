@@ -142,7 +142,7 @@ export function Detail({ store, id, onBack }: { store: Store; id: string; onBack
                 <tr key={l.seq ?? l.ts}>
                   <td>{formatDateTime(l.ts)}</td>
                   <td>
-                    {l.mode === "round" ? `${l.round}周目` : "今日の学習"}
+                    {l.mode === "round" ? `${l.round}周目` : l.mode === "exam" ? "タイマー模試" : "今日の学習"}
                     {l.retry && "（もう一度）"}
                   </td>
                   <td className={l.correct ? "ok" : "ng"}>

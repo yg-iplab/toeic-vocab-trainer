@@ -1,6 +1,7 @@
 // 学習画面（単語：4択 / めくる、文法：Part 5）
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clipsFor } from "../data/audio";
+import { formatClock } from "../data/exam";
 import { recordAnswer } from "../data/record";
 import { tipsForItem } from "../data/tips";
 import { formatInterval } from "../lib/date";
@@ -15,12 +16,13 @@ import { TipsSheetFor } from "./Tips";
 
 export type Session = {
   deck: Deck;
-  mode: "daily" | "round";
+  mode: "daily" | "round" | "exam";
   label: string;
   questions: Question[];
   rid?: number;
   roundNo?: number;
   extra?: boolean; // 今日の分が終わったあとの「追加で回す」
+  exam?: { id: string; setKey: string; limitMs: number }; // タイマー模試（v0.11〜）：1問ごとの正誤を出さず、最後にまとめて答え合わせ
 };
 
 export type AnswerResult = { q: Question; correct: boolean; rating: Rating; ms: number; unsure: boolean };
@@ -39,6 +41,21 @@ function Timer({ startedAt, limitMs }: { startedAt: number; limitMs: number }) {
     <span className={`timer ${sec * 1000 > limitMs ? "over" : ""}`} aria-label="経過秒数">
       {sec}秒
     </span>
+  );
+}
+
+/** タイマー模試の残り時間（過ぎたら「時間切れ」とその後の時間） */
+function ExamClock({ startedAt, limitMs }: { startedAt: number; limitMs: number }) {
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(performance.now()), 250);
+    return () => clearInterval(t);
+  }, []);
+  const left = limitMs - (now - startedAt);
+  return (
+    <p className={`exam-clock ${left <= 0 ? "over" : left <= 60_000 ? "soon" : ""}`} role="timer" aria-label="残り時間">
+      {left > 0 ? <>残り {formatClock(left)}</> : <>時間切れ ＋{formatClock(-left)}</>}
+    </p>
   );
 }
 
@@ -67,6 +84,8 @@ export function Study({
   const revealMs = useRef(0);
   const busy = useRef(false);
   const cardsSeen = useRef(new Map<string, CardState>());
+  const examStart = useRef(performance.now());
+  const exam = session.exam;
 
   const q = queue[index];
   const format: Format = q?.item.deck === "deru1000" ? "part5" : q?.choices ? "mc" : "flip";
@@ -139,11 +158,13 @@ export function Study({
           rating,
           retry: q.retry,
           now: Date.now(),
+          exam: exam?.id,
         },
         scheduler,
       );
       cardsSeen.current.set(q.item.id, card);
-      const nextQueue = requeueIfWrong(queue, q, correct, retries.current, pool, settings.format, Math.random);
+      // タイマー模試は本番と同じく、間違えた問題をその場でもう一度は出さない
+      const nextQueue = exam ? queue : requeueIfWrong(queue, q, correct, retries.current, pool, settings.format, Math.random);
       const nextResults = q.retry ? results : [...results, { q, correct, rating, ms, unsure }];
       setQueue(nextQueue);
       setResults(nextResults);
@@ -167,7 +188,10 @@ export function Study({
     const firstTime = q.item.deck === "kinfre" && settings.kinfreFirstEasy && !q.retry && (!before || before.fsrs.state === 0);
     const rating = ratingForChoice(correct, ms, unsure, hardMs, firstTime);
     const done = await submit(correct, rating, ms, q.choiceIds?.[i]);
-    if (done) setFeedback({ chosen: i, correct, rating, card: done.card, unsure });
+    if (!done) return;
+    // タイマー模試は正誤を出さずに次へ（答え合わせは最後にまとめて）
+    if (exam) goNext(done.nextQueue, done.nextResults);
+    else setFeedback({ chosen: i, correct, rating, card: done.card, unsure });
   }
 
   function reveal() {
@@ -221,13 +245,14 @@ export function Study({
         </span>
       </div>
       <ProgressBar value={index} max={queue.length} label="セットの進み具合" />
+      {exam && <ExamClock startedAt={examStart.current} limitMs={exam.limitMs} />}
       {q.retry && <p className="retry-tag">さっき間違えた{item.deck === "deru1000" ? "問題" : "語"}：もう一度</p>}
       {q.source === "similar" && item.deck === "deru1000" && <p className="similar-tag">類題：最近ミスした分野（{item.section}）</p>}
 
       {item.deck === "deru1000" ? (
         <>
           <Part5Head item={item} chapter={chapter} />
-          {!feedback && <Timer key={index} startedAt={startedAt} limitMs={hardMs} />}
+          {!feedback && !exam && <Timer key={index} startedAt={startedAt} limitMs={hardMs} />}
         </>
       ) : (
         <WordHead item={item} />

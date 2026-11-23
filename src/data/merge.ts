@@ -4,13 +4,15 @@
 // - 復習の予定（cards）：回答が足された語だけ、全部の回答を時刻順にたどって計算し直す（回答を記録するときと同じ計算）
 // - 自分のメモ（notes）：あとで書き直した方（updated_at が新しい方）を残す
 // - 周回（rounds）：同じ周回（教材・始めた時刻・ラベルが同じ）は、進んだ方の位置を残す。進行中の周回は教材ごとに1つにする
+// - 模試・IPの点（v0.10〜）：同じ点は、あとで直した方（消した印を含む）を残す
 // - 設定・最後のバックアップの日時は この端末のまま
 // - 「学習記録をやり直す」をした教材は、やり直した時刻より前の記録を入れない（どちらの端末でやり直しても）
 import type { FSRS } from "ts-fsrs";
 import { applyReview } from "../srs/scheduler";
-import { deckOf, DECKS, type CardState, type Deck, type ReviewLog, type Round, type UserNote } from "../types";
+import { deckOf, DECKS, type CardState, type Deck, type MockScore, type ReviewLog, type Round, type UserNote } from "../types";
 import type { Backup } from "./backup";
 import { db, getMeta } from "./db";
+import { loadMocks, mergeMocks, MOCK_META_KEY } from "./mocks";
 import { roundDeck } from "./rounds";
 
 /** 「学習記録をやり直す」をした時刻（教材ごと）。meta に置くのでバックアップにも入る */
@@ -23,6 +25,7 @@ export type Records = {
   notes: UserNote[];
   rounds: Round[];
   resets: ResetMarks;
+  mocks?: MockScore[]; // 模試・IPの点（v0.10〜。それより前のバックアップには無い）
 };
 
 export type MergeSummary = {
@@ -37,6 +40,8 @@ export type MergeSummary = {
   updatedNotes: number;
   /** 復習の予定を計算し直した語・問題の数 */
   recomputed: number;
+  /** 足す・新しい方に書き換える模試・IPの点の数 */
+  addedMocks: number;
 };
 
 export type MergeResult = Records & { summary: MergeSummary };
@@ -71,7 +76,7 @@ export function mergeRecords(local: Records, incoming: Records, scheduler: FSRS)
   const keepLog = (l: ReviewLog) => l.ts >= cutoff(deckOf(l.id));
   const keepRound = (r: Round) => r.startedAt >= cutoff(roundDeck(r));
 
-  const summary: MergeSummary = { added: { kinfre: 0, deru1000: 0 }, dropped: 0, addedRounds: 0, updatedNotes: 0, recomputed: 0 };
+  const summary: MergeSummary = { added: { kinfre: 0, deru1000: 0 }, dropped: 0, addedRounds: 0, updatedNotes: 0, recomputed: 0, addedMocks: 0 };
 
   // ---- 周回 ----
   const rounds: Round[] = local.rounds.filter(keepRound).map((r) => ({ ...r }));
@@ -165,13 +170,18 @@ export function mergeRecords(local: Records, incoming: Records, scheduler: FSRS)
     }
   }
 
-  return { cards, logs, notes: [...notes.values()], rounds, resets, summary };
+  // ---- 模試・IPの点 ----
+  const mm = mergeMocks(local.mocks ?? [], incoming.mocks ?? []);
+  summary.addedMocks = mm.added;
+
+  return { cards, logs, notes: [...notes.values()], rounds, resets, mocks: mm.mocks, summary };
 }
 
 /** バックアップから合わせる側の記録を取り出す */
 export function backupRecords(b: Backup): Records {
   const resets = (b.meta.find((m) => m.key === RESET_META_KEY)?.value ?? {}) as ResetMarks;
-  return { cards: b.cards, logs: b.logs, notes: b.notes, rounds: b.rounds, resets };
+  const mocks = b.meta.find((m) => m.key === MOCK_META_KEY)?.value;
+  return { cards: b.cards, logs: b.logs, notes: b.notes, rounds: b.rounds, resets, mocks: Array.isArray(mocks) ? (mocks as MockScore[]) : [] };
 }
 
 /** この端末の記録を読む */
@@ -182,6 +192,7 @@ export async function localRecords(): Promise<Records> {
     notes: await db.notes.toArray(),
     rounds: await db.rounds.toArray(),
     resets: await getMeta<ResetMarks>(RESET_META_KEY, {}),
+    mocks: await loadMocks(),
   };
 }
 
@@ -194,5 +205,6 @@ export async function applyMerge(m: MergeResult): Promise<void> {
     await db.notes.bulkPut(m.notes);
     await db.rounds.bulkPut(m.rounds);
     if (Object.keys(m.resets).length) await db.meta.put({ key: RESET_META_KEY, value: m.resets });
+    if (m.mocks?.length) await db.meta.put({ key: MOCK_META_KEY, value: m.mocks });
   });
 }

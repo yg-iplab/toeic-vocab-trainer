@@ -57,6 +57,21 @@ export function backupFileName(now: number): string {
   return `toeic-trainer-backup-${localDay(now).replace(/-/g, "")}-${hh}${mm}.json`;
 }
 
+type Row = Record<string, unknown>;
+const isObj = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v);
+const isNum = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+const isStr = (v: unknown) => typeof v === "string" && v !== "";
+
+/** バックアップの1行の形（復習の予定・回答・メモ・周回・設定などで、アプリが使う項目だけ） */
+const ROW_OK: Record<"cards" | "logs" | "notes" | "rounds" | "meta", (row: unknown) => boolean> = {
+  cards: (r) => isObj(r) && isStr(r.id) && isNum(r.due) && isObj(r.fsrs) && typeof r.status === "string",
+  logs: (r) =>
+    isObj(r) && isStr(r.id) && isNum(r.ts) && typeof r.day === "string" && typeof r.correct === "boolean" && [1, 2, 3, 4].includes(r.rating as number) && isNum(r.ms),
+  notes: (r) => isObj(r) && isStr(r.id),
+  rounds: (r) => isObj(r) && Array.isArray(r.itemIds) && isNum(r.no) && isNum(r.cursor) && isNum(r.startedAt),
+  meta: (r) => isObj(r) && isStr(r.key),
+};
+
 export function parseBackup(text: string): Backup {
   let data: Partial<Backup>;
   try {
@@ -68,6 +83,9 @@ export function parseBackup(text: string): Backup {
   if (typeof data.version !== "number" || data.version > BACKUP_VERSION) throw new Error("新しい版のアプリで作られたバックアップです。アプリを更新してください。");
   for (const k of ["cards", "logs", "notes", "rounds", "meta"] as const) {
     if (!Array.isArray(data[k])) throw new Error(`バックアップの「${k}」が壊れています。`);
+    // v0.11〜 1行ずつ形も確かめる（壊れた行を入れて、あとで画面が止まらないように。AUDIT S14）
+    const bad = (data[k] as unknown[]).findIndex((row) => !ROW_OK[k](row));
+    if (bad >= 0) throw new Error(`バックアップの「${k}」の${bad + 1}行目が壊れています。戻さずに止めました（いまの記録はそのままです）。`);
   }
   // 版1（単語だけ）の周回には教材の印が無いので、単語として読む
   const rounds = (data.rounds as Round[]).map((r) => ({ ...r, deck: r.deck ?? "kinfre" }));
@@ -81,11 +99,15 @@ export function logCounts(logs: Pick<ReviewLog, "id">[]): Record<Deck, number> {
   return out;
 }
 
-/** バックアップで置き換える（教材データは消さない） */
-export async function restoreBackup(b: Backup) {
+/**
+ * バックアップで置き換える（教材データは消さない）
+ * keepSettings：設定（1日の新しい語の数・秒数・試験日など）は、いまのままにする（v0.11〜。古いバックアップで設定が戻らないように。AUDIT S13）
+ */
+export async function restoreBackup(b: Backup, opts: { keepSettings?: boolean } = {}) {
   await db.transaction("rw", [db.cards, db.logs, db.notes, db.rounds, db.meta], async () => {
     await Promise.all([db.cards.clear(), db.logs.clear(), db.notes.clear(), db.rounds.clear()]);
     const keepItemsImportedAt = await db.meta.get("itemsImportedAt");
+    const keepSettings = opts.keepSettings ? await db.meta.get("settings") : undefined;
     await db.meta.clear();
     await db.cards.bulkPut(b.cards);
     await db.logs.bulkPut(b.logs);
@@ -93,6 +115,7 @@ export async function restoreBackup(b: Backup) {
     await db.rounds.bulkPut(b.rounds);
     await db.meta.bulkPut(b.meta);
     if (keepItemsImportedAt) await db.meta.put(keepItemsImportedAt);
+    if (keepSettings) await db.meta.put(keepSettings);
   });
 }
 
@@ -259,15 +282,17 @@ export function overlayJsonl(cards: Map<string, CardState>, notes: Map<string, U
 /**
  * ファイルとして保存する。iPhone では共有シート →「"ファイル"に保存」で iCloud Drive に置ける
  * 共有にはファイルだけを渡す（title も渡すと、iPhone はファイル名だけが書かれた .txt も一緒に保存してしまう）
- * 戻り値: 保存できたか（キャンセルなら false）
+ * 戻り値: 共有の画面で渡せたら "shared"、共有できずダウンロードに切り替えたら "downloaded"（v0.11〜。保存できたかを確かめてもらう）、キャンセルなら false
  */
-export async function saveTextFile(filename: string, text: string, mime: string): Promise<boolean> {
+export type SaveVia = "shared" | "downloaded";
+
+export async function saveTextFile(filename: string, text: string, mime: string): Promise<SaveVia | false> {
   const file = new File([text], filename, { type: mime });
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
   if (nav.canShare?.({ files: [file] })) {
     try {
       await nav.share({ files: [file] });
-      return true;
+      return "shared";
     } catch (e) {
       if ((e as DOMException).name === "AbortError") return false;
       // 共有できなかったときはダウンロードに切り替える
@@ -281,7 +306,7 @@ export async function saveTextFile(filename: string, text: string, mime: string)
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  return true;
+  return "downloaded";
 }
 
 export async function markBackedUp(now: number) {

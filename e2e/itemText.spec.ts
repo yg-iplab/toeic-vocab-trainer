@@ -30,7 +30,7 @@ function grammarMd(): string {
   const lines = ["# 第1章 テスト用の章A", "", "---"];
   const extra: Record<number, string[]> = {
     1: ["- explanation: 架空の解説1", "- vocab: □ fictvocab1：架空の語注1"],
-    2: ["- explanation: 空所には fictadverb（架空の副詞）が入る。(A) fictadj（架空の形容詞）は形容詞。"],
+    2: ["- explanation: 空所には fictadverb（架空の意味A）が入る。(A) fictadj（架空の意味B）は形容詞。"],
     3: ["- explanation: 架空の解説3（英語なし）"],
   };
   for (let n = 1; n <= 3; n++) {
@@ -101,7 +101,7 @@ test("回答後：例文は全文・読み取り漏れの印・右欄補足は�
   await page.locator(".choice", { hasText: `(${answerOf(2)}) ` }).click();
   const vocab = page.locator("details", { hasText: "語彙（解説に出てくる語句）" });
   await expect(vocab).toContainText("本の語注（注）がありません");
-  await expect(vocab.locator(".vocab-list li")).toHaveText(["fictadverb：架空の副詞", "fictadj：架空の形容詞"]);
+  await expect(vocab.locator(".vocab-list li")).toHaveText(["fictadverb：架空の意味A", "fictadj：架空の意味B"]);
   await page.screenshot({ path: "test-results/itemtext_03_vocab_from_explanation.png", fullPage: true });
   await page.getByRole("button", { name: "次へ" }).click();
 

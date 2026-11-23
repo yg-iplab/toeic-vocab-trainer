@@ -93,7 +93,7 @@ describe("音声の取り込み", () => {
         // 同じフォルダにある別の JSON（例文の補完の記録）を一緒に選んでも止まらない
         new File([JSON.stringify({ app: "kinfre-trainer", kind: "example-fixes", items: [] })], "kinfre_example_fixes.json", { type: "application/json" }),
       ],
-      { wantTracks: new Set([1]), now: NOW, onProgress: (d, t) => progress.push(`${d}/${t}`) },
+      { now: NOW, onProgress: (d, t) => progress.push(`${d}/${t}`) },
     );
     expect(r.added).toEqual({ kinfre: 1, deru1000: 1 });
     expect(r.bytes).toBe(6000);
@@ -143,7 +143,7 @@ describe("音声の取り込み", () => {
         ]),
         indexFile([{ id: "kinfre-0901", track: 19, file: "18", word: [0.3, 0.9], example: [1.2, 2.8] }]),
       ],
-      { wantTracks: new Set([19]), now: NOW },
+      { now: NOW },
     );
     expect(r.added.kinfre).toBe(1);
     expect(await db.audio.toCollection().primaryKeys()).toEqual(["kinfre-en-18"]);
@@ -153,18 +153,27 @@ describe("音声の取り込み", () => {
     expect(clipsFor(fakeItem(901, { track: 19 }), keys, segs).word).toEqual({ key: "kinfre-en-18", range: [0.3, 0.9] });
   });
 
-  it("時間の表がまだ無いときは、端末にある語の track の音声だけ入れる", async () => {
+  it("時間の表がまだ無いときは、単語の音声を入れずに案内する（番号のずれで別の中身を入れないため・v0.11）。文法の音声は入る", async () => {
     const r = await importAudioFiles(
       [
         zipFile("fict_en.zip", [
           { name: "fict_en02.mp3", data: silentBytes(100), deflate: true },
           { name: "fict_en06.mp3", data: silentBytes(100), deflate: true },
         ]),
+        zipFile("fict_q.zip", [{ name: "Fict_0001.mp3", data: silentBytes(200) }]),
       ],
-      { wantTracks: new Set([2]), now: NOW },
+      { now: NOW },
     );
-    expect(await db.audio.toCollection().primaryKeys()).toEqual(["kinfre-en-02"]);
-    expect(r.skipped).toEqual(["fict_en06.mp3: 端末に無い track（Supplement など）なので入れません"]);
+    expect(await db.audio.toCollection().primaryKeys()).toEqual(["deru1000-0001"]);
+    expect(r.needIndex).toBe(2);
+    expect(r.added).toEqual({ kinfre: 0, deru1000: 1 });
+  });
+
+  it("時間の表を選び直すと、前の表の行は残らない（v0.11）", async () => {
+    await importAudioFiles([indexFile([{ id: "kinfre-0001", track: 1, word: [0.4, 1.0] }, { id: "kinfre-0002", track: 1, word: [1.4, 2.0] }])], { now: NOW });
+    await importAudioFiles([indexFile([{ id: "kinfre-0001", track: 1, word: [0.5, 1.1] }])], { now: NOW + 1 });
+    const segs = await db.audioSegs.toArray();
+    expect(segs.map((x) => [x.id, x.word])).toEqual([["kinfre-0001", [0.5, 1.1]]]);
   });
 
   it("ZIP でなく MP3 を直接選んでもよい。同じ音声を読み込み直すと置き換え", async () => {

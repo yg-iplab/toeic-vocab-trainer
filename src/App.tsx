@@ -1,6 +1,7 @@
 // 画面の切り替え
 import { useEffect, useState } from "react";
 import { db } from "./data/db";
+import { buildExamSet, examLimitMs, newExamId, type MockSet } from "./data/exam";
 import { ensurePersisted, isStandalone } from "./data/persist";
 import { pickActiveRound, pickNextRoundNo, roundDeck, startMissedRound, startRound } from "./data/rounds";
 import { logsOfDeck, newIntroducedOn, recentMissIds, roundStats } from "./data/stats";
@@ -9,10 +10,12 @@ import { buildDailySet, buildExtraSet, buildRoundSet, poolOf, type RoundScope } 
 import type { Round } from "./types";
 import { DbErrorScreen } from "./ui/DbErrorScreen";
 import { Detail } from "./ui/Detail";
+import { ExamResult } from "./ui/Exam";
 import { Home } from "./ui/Home";
 import { Records } from "./ui/Records";
 import { Result } from "./ui/Result";
 import { RoundSetup } from "./ui/RoundSetup";
+import { Score } from "./ui/Score";
 import { exportBackup, Settings } from "./ui/Settings";
 import { useStore } from "./ui/store";
 import { Study, type AnswerResult, type Session } from "./ui/Study";
@@ -23,6 +26,7 @@ type Screen =
   | { name: Tab }
   | { name: "roundSetup" }
   | { name: "tips" }
+  | { name: "score" }
   | { name: "study"; session: Session }
   | { name: "result"; session: Session; results: AnswerResult[] }
   | { name: "detail"; id: string; back: Screen };
@@ -86,6 +90,19 @@ export default function App() {
     begin({ deck, mode: "daily", label: "追加（期限前）", questions, extra: true });
   };
 
+  // Part 5 タイマー模試（v0.11〜）
+  const startExam = (set: MockSet) => {
+    const questions = buildExamSet(set, store.itemsById);
+    const now = Date.now();
+    begin({
+      deck: "deru1000",
+      mode: "exam",
+      label: `タイマー模試：${set.label}`,
+      questions,
+      exam: { id: newExamId(now), setKey: set.key, limitMs: examLimitMs(questions.length) },
+    });
+  };
+
   const continueRound = async (r: Round) => {
     const fresh = (await db.rounds.get(r.rid!)) ?? r;
     const rDeck = roundDeck(fresh);
@@ -131,6 +148,8 @@ export default function App() {
           onBackup={() => exportBackup(store)}
           onGoSettings={() => setScreen({ name: "settings" })}
           onOpenTips={() => setScreen({ name: "tips" })}
+          onOpenScore={() => setScreen({ name: "score" })}
+          onStartExam={startExam}
         />
       );
       break;
@@ -139,6 +158,9 @@ export default function App() {
       break;
     case "settings":
       body = <Settings store={store} />;
+      break;
+    case "score":
+      body = <Score store={store} onBack={() => setScreen({ name: "home" })} />;
       break;
     case "tips":
       body = <TipsList store={store} onBack={() => setScreen({ name: "home" })} />;
@@ -150,6 +172,17 @@ export default function App() {
       body = <Study key={studyKey} store={store} session={screen.session} onFinish={(res) => finish(screen.session, res)} />;
       break;
     case "result": {
+      if (screen.session.mode === "exam") {
+        body = (
+          <ExamResult
+            session={screen.session}
+            results={screen.results}
+            onOpen={(id) => setScreen({ name: "detail", id, back: screen })}
+            onHome={() => setScreen({ name: "home" })}
+          />
+        );
+        break;
+      }
       const round = screen.session.rid !== undefined ? store.rounds.find((r) => r.rid === screen.session.rid) : undefined;
       const missedIds = round ? (roundStats([round], store.logs)[0]?.missedIds ?? []) : [];
       body = (

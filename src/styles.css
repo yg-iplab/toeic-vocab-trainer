@@ -1288,3 +1288,264 @@ code {
   border-radius: 10px;
   background: var(--ok-soft);
 }
+
+/* 教材の進み具合・いまの実力の目安（v0.10） */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.pct-row {
+  display: grid;
+  grid-template-columns: 3.4em 1fr 3.6em;
+  align-items: center;
+  gap: 8px;
+}
+
+.pct-label {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.pct-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pct-num b {
+  font-size: 1.2rem;
+}
+
+.progress-fill.known {
+  background: var(--gold);
+}
+
+.band-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  margin: 6px 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.band-table th,
+.band-table td {
+  padding: 4px 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+
+.band-table th[scope="row"],
+.band-table thead th:first-child {
+  text-align: left;
+}
+
+.band-table thead th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.band-table th[scope="row"] .sub {
+  font-weight: 400;
+  font-size: 0.78rem;
+}
+
+.band-table.targets tr.reached th,
+.band-table.targets tr.reached td {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.mock-list {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 10px;
+  font-size: 0.9rem;
+}
+
+.mock-list li {
+  border-bottom: 1px solid var(--line);
+  padding: 4px 0 6px;
+}
+
+.mock-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mock-head .icon-btn {
+  margin-left: auto;
+  min-height: 36px;
+  color: var(--muted);
+}
+
+.mock-date {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.card p.mock-nums {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-total {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.score-total b {
+  font-size: 2rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.score-lines {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 8px 0 10px;
+  font-size: 0.92rem;
+}
+
+.score-lines dt {
+  font-weight: 700;
+}
+
+.score-lines dd {
+  margin: 0;
+}
+
+.score-line b {
+  font-size: 1.05rem;
+}
+
+h3.mini {
+  font-size: 0.9rem;
+  margin: 10px 0 0;
+}
+
+.score-notes {
+  padding-left: 1.2em;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.score-notes li + li {
+  margin-top: 4px;
+}
+
+.score-pair {
+  border: 0;
+  padding: 0;
+  margin: 0 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.score-pair legend {
+  font-size: 0.92rem;
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.score-pair input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.mock-form {
+  margin-top: 8px;
+}
+
+/* Part 5 タイマー模試（v0.11） */
+.exam-clock {
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 2;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  font-weight: 700;
+  font-size: 1.1rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-clock.soon {
+  background: var(--warn-soft);
+}
+
+.exam-clock.over {
+  background: var(--ng-soft);
+  color: var(--ng);
+}
+
+.exam-pick select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  margin-bottom: 6px;
+}
+
+.exam-target {
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+.row.exam-row {
+  grid-template-columns: auto auto auto 1fr auto;
+}
+
+.row .mark {
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+/* ペース（v0.11） */
+.card p.pace {
+  font-size: 0.88rem;
+  margin: 4px 0 8px;
+}
+
+/* 右欄の補足の行（v0.11） */
+.notes p.note-line {
+  margin: 0 0 4px;
+}
+
+.note-icon {
+  display: inline-block;
+  min-width: 1.5em;
+  margin-right: 6px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.note-icon.unknown {
+  background: var(--line);
+  color: var(--muted);
+}

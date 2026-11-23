@@ -12,8 +12,9 @@ import {
   parseBackup,
   restoreBackup,
   saveTextFile,
+  type SaveVia,
 } from "../data/backup";
-import { audioSummary, deleteAudio, formatBytes, importAudioFiles, type AudioSummary } from "../data/audio";
+import { audioSummary, deleteAudio, formatBytes, importAudioFiles, NEED_INDEX_MESSAGE, type AudioSummary } from "../data/audio";
 import { db, saveSettings, upsertItems, upsertTips } from "../data/db";
 import { applyMerge, backupRecords, localRecords, mergeRecords } from "../data/merge";
 import { mergeChapters } from "../data/parseDeru";
@@ -25,20 +26,25 @@ import { DEFAULT_BACKUP_PLACE, type ChapterInfo, type Deck, type Item, type Sett
 import { BackupPlaceHint, TopBar } from "./components";
 import type { Store } from "./store";
 
-/** バックアップを書き出す。戻り値は書き出したファイル名（キャンセルなら null） */
-export async function exportBackup(store: Store): Promise<string | null> {
+export type BackupDone = { name: string; via: SaveVia };
+
+/** バックアップを書き出す。戻り値は書き出したファイル名と渡し方（キャンセルなら null） */
+export async function exportBackup(store: Store): Promise<BackupDone | null> {
   const now = Date.now();
   const name = backupFileName(now);
   const text = JSON.stringify(await buildBackup(now));
-  const ok = await saveTextFile(name, text, "application/json");
-  if (!ok) return null;
+  const via = await saveTextFile(name, text, "application/json");
+  if (!via) return null;
   await markBackedUp(now);
   await store.reload();
-  return name;
+  return { name, via };
 }
 
-/** 書き出したあとの案内（どこに保存したはずか） */
-export function backupDoneMessage(name: string, place: string): string {
+/** 書き出したあとの案内（どこに保存したはずか）。共有できずダウンロードになったときは、そう伝える（v0.11〜） */
+export function backupDoneMessage(name: string, place: string, via: SaveVia = "shared"): string {
+  if (via === "downloaded") {
+    return `バックアップ（${name}）を書き出しました。共有の画面を開けなかったので、ダウンロードとして保存しています。「ファイル」アプリの「ダウンロード」に入ったか確かめ、保存先「${place}」へ移してください。`;
+  }
   return `バックアップ（${name}）を書き出しました。保存先「${place}」に入っているか、「ファイル」アプリで確かめてください。`;
 }
 
@@ -251,9 +257,13 @@ export function Settings({ store }: { store: Store }) {
         `いまの記録（単語 ${now.kinfre}件・文法 ${now.deru1000}件）を、バックアップ（${formatDateTime(Date.parse(b.exportedAt))}・単語 ${next.kinfre}件・文法 ${next.deru1000}件）で置き換えます。よろしいですか？`,
       );
       if (!ok) return;
-      await restoreBackup(b);
+      // v0.11〜 設定（新しい語の数・秒数・試験日など）も戻すかを聞く。古いバックアップで設定が戻ってしまわないように
+      const withSettings = b.meta.some((m) => m.key === "settings")
+        ? confirm("設定（1日の新しい語の数・秒数・試験日など）も、バックアップの時点に戻しますか？\n\nOK＝設定も戻す（新しい端末に移るとき）\nキャンセル＝設定はいまのまま（記録だけ戻す）")
+        : false;
+      await restoreBackup(b, { keepSettings: !withSettings });
       await store.reload();
-      setMsg(`バックアップから戻しました（回答 ${b.logs.length}件）。`);
+      setMsg(`バックアップから戻しました（回答 ${b.logs.length}件・設定は${withSettings ? "バックアップの時点" : "いまのまま"}）。`);
     } catch (e) {
       setMsg((e as Error).message);
     }
@@ -266,9 +276,9 @@ export function Settings({ store }: { store: Store }) {
     try {
       const b = parseBackup(await f.text());
       const m = mergeRecords(await localRecords(), backupRecords(b), store.scheduler);
-      const { added, dropped, oldestAdded, newestAdded, addedRounds, updatedNotes } = m.summary;
+      const { added, dropped, oldestAdded, newestAdded, addedRounds, updatedNotes, addedMocks } = m.summary;
       const total = added.kinfre + added.deru1000;
-      if (total === 0 && dropped === 0 && addedRounds === 0 && updatedNotes === 0) {
+      if (total === 0 && dropped === 0 && addedRounds === 0 && updatedNotes === 0 && addedMocks === 0) {
         setMsg(`このバックアップ（${formatDateTime(Date.parse(b.exportedAt))}）の記録は、すべてこの端末に入っています。合わせるものはありません。`);
         return;
       }
@@ -280,6 +290,7 @@ export function Settings({ store }: { store: Store }) {
       if (oldestAdded !== undefined && newestAdded !== undefined) lines.push(`　（${formatDateTime(oldestAdded)} 〜 ${formatDateTime(newestAdded)} の回答）`);
       if (addedRounds) lines.push(`・足す周回：${addedRounds}`);
       if (updatedNotes) lines.push(`・新しい方に書き換える自分のメモ：${updatedNotes}`);
+      if (addedMocks) lines.push(`・足す・新しい方に書き換える模試の点：${addedMocks}`);
       if (dropped) lines.push(`・「学習記録をやり直す」より前なので入れない回答：${dropped}件`);
       lines.push("", "復習の予定は、合わせた回答から計算し直します。設定はこの端末のままです。合わせますか？");
       if (!confirm(lines.join("\n"))) return;
@@ -293,12 +304,9 @@ export function Settings({ store }: { store: Store }) {
 
   const importAudio = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    // 単語は、端末にある本編の語の track だけ入れる（使わない track で容量を使わない）
-    const wantTracks = new Set(store.items.flatMap((i) => (i.deck === "kinfre" && i.part === "main" && i.track !== undefined ? [i.track] : [])));
     setAudioBusy("読み込み中…");
     try {
       const r = await importAudioFiles(Array.from(files), {
-        wantTracks,
         now: Date.now(),
         onProgress: (done, total) => setAudioBusy(`読み込み中… ${done} / ${total}`),
       });
@@ -306,14 +314,19 @@ export function Settings({ store }: { store: Store }) {
       const parts: string[] = [];
       if (r.added.kinfre) parts.push(`単語の音声 ${r.added.kinfre}本`);
       if (r.added.deru1000) parts.push(`文法の音声 ${r.added.deru1000}問`);
-      if (r.bytes) parts.push(`（${formatBytes(r.bytes)}）`);
       if (r.segs) parts.push(`時間の表 ${r.segs}語`);
-      const sum = await audioSummary();
-      const needIndex = sum.kinfre.files > 0 && sum.segs === 0 ? "単語は、時間の表（kinfre_audio_index.json）も選ぶと鳴らせます。" : "";
-      setMsg(parts.length ? `${parts.join("・")}を読み込みました。${needIndex}` : "読み込める音声がありませんでした。");
+      const size = r.bytes ? `（${formatBytes(r.bytes)}）` : ""; // v0.11〜「・」が余らないように、数の後ろに付ける
+      const needIndex = r.needIndex ? NEED_INDEX_MESSAGE : "";
+      setMsg(parts.length ? `${parts.join("・")}${size}を読み込みました。${needIndex}` : needIndex || "読み込める音声がありませんでした。");
       setSkipped(r.skipped);
     } catch (e) {
-      setMsg((e as Error).message);
+      // v0.11〜 端末のエラー（英語）のままにせず、何が起きて、どうすればよいかを出す（AUDIT A5）
+      const why = (e as Error).message;
+      setMsg(
+        /[\u3040-\u30ff\u4e00-\u9fff]/.test(why)
+          ? why
+          : `音声の読み込みが途中で止まりました（${why}）。入った分は残っています。同じ操作でもう一度読み込めます。容量が足りないときは、使わない教材の音声を消してから読み込んでください。`,
+      );
     } finally {
       setAudioBusy(null);
     }
@@ -327,12 +340,12 @@ export function Settings({ store }: { store: Store }) {
   };
 
   const backup = async (): Promise<boolean> => {
-    const name = await exportBackup(store);
-    if (name) {
-      setMsg(backupDoneMessage(name, s.backupPlace));
+    const done = await exportBackup(store);
+    if (done) {
+      setMsg(backupDoneMessage(done.name, s.backupPlace, done.via));
       setSkipped([]);
     }
-    return !!name;
+    return !!done;
   };
 
   const savePlace = () => {
@@ -610,7 +623,7 @@ export function Settings({ store }: { store: Store }) {
         />
         <p className="sub">🔊 のボタンは、公式音声を読み込んだ語・問題では公式音声（「公式」）、それ以外は端末の読み上げ機能（「合成」）で鳴ります。速さは公式と合成で別々に決められます。iPhone で鳴らないときは、マナーモード（消音）を切ってください。</p>
       </section>
-      <p className="footer-note">TOEIC単語・文法トレーナー v0.9（個人用の非公式ツール）・教材データはこの端末の中だけにあります</p>
+      <p className="footer-note">TOEIC単語・文法トレーナー v0.11（個人用の非公式ツール）・教材データはこの端末の中だけにあります</p>
     </div>
   );
 }

@@ -23,13 +23,13 @@ export function firstDayById(logs: ReviewLog[]): Map<string, string> {
 
 /**
  * 今日、今日の学習ではじめて解いた語の数（1日の新規上限に使う）
- * 周回ではじめて解いた語は数えない（v0.8〜。周回をした日も、今日の学習に新しい語が出るように）
+ * 周回・タイマー模試ではじめて解いた語は数えない（v0.8〜。周回をした日も、今日の学習に新しい語が出るように）
  */
 export function newIntroducedOn(logs: ReviewLog[], day: string): number {
   const first = new Map<string, ReviewLog>();
   for (const l of logs.slice().sort((a, b) => a.ts - b.ts)) if (!first.has(l.id)) first.set(l.id, l);
   let n = 0;
-  for (const l of first.values()) if (l.day === day && l.mode !== "round") n++;
+  for (const l of first.values()) if (l.day === day && l.mode === "daily") n++;
   return n;
 }
 

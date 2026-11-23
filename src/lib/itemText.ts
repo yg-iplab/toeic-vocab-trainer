@@ -113,7 +113,7 @@ export function vocabFromExplanation(explanation: string | undefined, max = 8): 
   for (const m of explanation.matchAll(PAIR)) {
     const en = m[1].trim().split(/\s+/).slice(-5).join(" ");
     const ja = m[2].trim();
-    if (en.length < 2 || ja.length > 30) continue;
+    if (en.length < 2 || ja.length > 30 || notVocab({ en, ja })) continue;
     const key = en.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -121,4 +121,91 @@ export function vocabFromExplanation(explanation: string | undefined, max = 8): 
     if (out.length >= max) break;
   }
   return out;
+}
+
+// ---- 右欄の補足・訳の見せ方（v0.11〜。章ファイルは書き換えない） ----
+
+/** 日本語の字（かな・漢字・全角の記号） */
+const JA = "\\u3040-\\u30ff\\u4e00-\\u9fff々〆〜～、。・「」『』（）？！％＜＞";
+const JA_SPACE = new RegExp(`(?<=[${JA}])[ \\u3000]+(?=[${JA}])`, "g");
+
+/** 本の行の折り返しで入った、日本語の字と字のあいだの空白を落とす（「製 品」→「製品」） */
+export function joinJaSpaces(text: string): string {
+  return text.replace(JA_SPACE, "");
+}
+
+/** 右欄の補足用：1字だけで立つアイコン（「名 〜」）のすぐ後ろの空白は残す */
+function joinNoteSpaces(text: string): string {
+  return text.replace(new RegExp(`(?<=[${JA}])(?<!(?:^|[\\s）)。、])[${ICONS}${Object.keys(ICON_FIX).join("")}${ICON_UNKNOWN}])[ \\u3000]+(?=[${JA}])`, "g"), "");
+}
+
+/** 大文字と小文字の形がほぼ同じで、読み取りで取り違えやすい字 */
+const CASE_AMBIGUOUS = "CIKOSUVWXZ";
+
+/**
+ * 読み取りで大文字・小文字が混ざった英単語を小文字にする（「SuCceSs」→「success」「procesS」→「process」）
+ * 大文字がすべて形の紛らわしい字のときだけ。SDGs・TeX・McDonald のような本物の大文字は変えない
+ */
+export function fixOcrCase(text: string): string {
+  return text.replace(/[A-Za-z]+/g, (w) => {
+    if (!/[a-z]/.test(w) || !/[A-Z]/.test(w.slice(1))) return w;
+    const uppers = w.replace(/[^A-Z]/g, "");
+    return [...uppers].every((c) => CASE_AMBIGUOUS.includes(c)) ? w.toLowerCase() : w;
+  });
+}
+
+/** 本のアイコン（品詞・類義語・反意語・関連語・例）として、そのまま出す字 */
+const ICONS = "例類関動名形副前反接";
+/** 読み取りで別の字になったアイコンのうち、字の形と中身（後ろの語）がそろって確かなもの */
+export const ICON_FIX: Record<string, string> = { 題: "類", 各: "名", 型: "形" };
+/** 読み取りで別の字になったアイコンのうち、元が分からないもの（中身が品詞・関連語・語句でまちまち）。「▸」で出す */
+export const ICON_UNKNOWN = "図園國西回宮同国";
+const ICON_RE = new RegExp(`(?:^|(?<=[\\s）)。、]))([${ICONS}${Object.keys(ICON_FIX).join("")}${ICON_UNKNOWN}])\\s?(?=['A-Za-z])`, "g");
+
+export type NoteLine = { icon?: string; text: string }; // icon は "類" など。元が分からないものは "▸"
+
+/**
+ * 右欄の補足を、読みやすい行に分ける（v0.11〜）
+ * - 行の折り返しで入った日本語の空白と、英単語の途中の「- 」を落とす（「illustra- tion」→「illustration」）
+ * - 本のアイコン（類・関・動・名 など）の前で行を分け、アイコンは印にする。読み違えたアイコンは確かなものだけ直し、ほかは「▸」
+ * - 「※」の読み違い（「＆」「&」。どれも注の書き出しにある）を直し、「※」の前でも行を分ける
+ * - 「|」の読み違いを直す：英語の文の頭は「I」（「|m」は「I'm」）、日本語の前は「「」、1語だけの前（アイコンのかけら）は落とす
+ */
+export function noteLines(text: string): NoteLine[] {
+  const t = fixOcrCase(joinNoteSpaces(text.trim()))
+    .replace(/([a-z])- (?=[a-z])/g, "$1")
+    .replace(/(^|(?<=[\s。）)]))[＆&]\s?/g, "※")
+    .replace(/[|｜]m(?= )/g, "I'm")
+    .replace(/[|｜]\s?(?=[a-z][a-z']*\s+[a-z])/g, "I ")
+    .replace(/[|｜]\s?(?=[\u3040-\u30ff\u4e00-\u9fff][^「」|｜]*」)/g, "「")
+    .replace(/\s?[|｜]\s?/g, " ")
+    .replace(/ {2,}/g, " ");
+  const marks: { at: number; icon?: string; len: number }[] = [];
+  for (const m of t.matchAll(ICON_RE)) {
+    const c = m[1];
+    marks.push({ at: m.index ?? 0, icon: ICON_FIX[c] ?? (ICON_UNKNOWN.includes(c) ? "▸" : c), len: m[0].length });
+  }
+  for (const m of t.matchAll(/(?<=\S)\s*※/g)) marks.push({ at: m.index ?? 0, len: m[0].length - 1 });
+  marks.sort((a, b) => a.at - b.at);
+  const out: NoteLine[] = [];
+  let pos = 0;
+  let icon: string | undefined;
+  for (const mk of marks) {
+    const chunk = t.slice(pos, mk.at).trim();
+    if (chunk || icon) out.push(icon ? { icon, text: chunk } : { text: chunk });
+    icon = mk.icon;
+    pos = mk.at + mk.len;
+  }
+  const last = t.slice(pos).trim();
+  if (last || icon) out.push(icon ? { icon, text: last } : { text: last });
+  return out.filter((l) => l.text || l.icon);
+}
+
+/** 解説から拾った「英語（訳）」のうち、語の意味ではないもの（文法の説明・語尾の説明・文） */
+export function notVocab(p: VocabPair): boolean {
+  // 文法の説明（th：名詞・his schedule：単数名詞・two-year：ハイフンの付いた単語は通常形容詞 など）
+  if (/(名詞|動詞|形容詞|副詞|前置詞|接続詞|分詞|不定詞|受動態|主語|述語|目的語|補語|単数|複数|修飾|節|文型|品詞)/.test(p.ja)) return true;
+  // 「◯◯は〜た」の形の文（語の意味ではなく、選択肢を入れたときの訳の説明）。S・O・X などの記号を使った型は残す
+  if (/^[^〜]{2,}は.+(た|る|ない)$/.test(p.ja) && !/[SOVXYC]/.test(p.ja)) return true;
+  return false;
 }

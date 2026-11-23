@@ -234,3 +234,48 @@ test("文法：模試セットの周回と、今日の学習（文法だけが�
   await expect(page.locator(".p5-head")).toBeVisible();
   await expect(page.locator(".study-count")).toHaveText("1 / 10");
 });
+
+test("Part 5 タイマー模試：正誤を出さずに解き、最後にまとめて答え合わせ → 解説 → ホームに前回の結果", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  await page.goto("./");
+  await importAll(page);
+  await page.getByRole("button", { name: "ホーム", exact: true }).click();
+  await page.getByRole("button", { name: "文法 Part 5" }).click();
+  const card = page.locator(".exam-card");
+  await expect(card).toContainText("このセットはまだタイマー模試で解いていません");
+  await card.getByRole("button", { name: "はじめる（5問・1分40秒）" }).click();
+
+  await expect(page.locator(".exam-clock")).toContainText("残り 1:");
+  await page.screenshot({ path: "test-results/19_exam_question.png", fullPage: true });
+  // 5問：13番だけわざと×。1問ごとの正誤・解説は出ずに次の問題へ
+  for (let k = 0; k < 5; k++) {
+    const n = Number((await page.locator(".p5-head .no").innerText()).trim());
+    expect(n).toBe(13 + k);
+    const right = `(${answerOf(n)}) `;
+    if (n === 13) await page.locator(".choice").filter({ hasNotText: right }).first().click();
+    else await page.locator(".choice", { hasText: right }).click();
+    await expect(page.getByText("○ 正解")).toHaveCount(0);
+    await expect(page.getByText("× 不正解")).toHaveCount(0);
+    if (k < 4) await expect(page.locator(".p5-head .no")).toHaveText(String(14 + k).padStart(4, "0"));
+  }
+
+  // 答え合わせ
+  await expect(page.locator(".score-num")).toContainText("4");
+  await expect(page.locator(".score-num")).toContainText("/ 5 正解");
+  await expect(page.locator(".exam-target")).toContainText("30問に直すと約24問：700点の目安に届き、800点の目安（25問）まで あと1問");
+  await expect(page.locator(".exam-row")).toHaveCount(5);
+  await expect(page.locator(".exam-row").first()).toContainText("×");
+  await page.screenshot({ path: "test-results/20_exam_result.png", fullPage: true });
+  await page.locator(".exam-row").first().click();
+  await expect(page.getByText("架空の解説13")).toBeVisible();
+  await expect(page.getByText("タイマー模試").first()).toBeVisible(); // 回答の履歴の「どこで」
+  await page.getByRole("button", { name: "戻る", exact: true }).click();
+  await expect(page.locator(".exam-row")).toHaveCount(5);
+
+  // ホームに前回の結果。Part 5 の目安は初めての回答5問だけなので、まだ出ない
+  await page.getByRole("button", { name: "ホームへ" }).click();
+  await expect(card).toContainText("4/5");
+  await expect(card.locator("select")).toContainText("前回 4/5");
+  await page.getByRole("button", { name: "くわしく見る・模試の点を入れる" }).click();
+  await expect(page.getByText(/タイマー模試（最新・/)).toContainText("4/5");
+});

@@ -60,20 +60,32 @@ export function parseAudioIndex(text: string): AudioSeg[] {
   return segs;
 }
 
-export type AudioImportResult = { added: { kinfre: number; deru1000: number }; bytes: number; segs: number; skipped: string[] };
+export type AudioImportResult = {
+  added: { kinfre: number; deru1000: number };
+  bytes: number;
+  segs: number;
+  skipped: string[];
+  needIndex: number; // 時間の表が無いので入れなかった単語の音声の本数（v0.11〜）
+};
+
+/** 単語の音声を、時間の表なしで入れようとしたときの案内（v0.11〜） */
+export const NEED_INDEX_MESSAGE =
+  "単語の音声は、時間の表（kinfre_audio_index.json）と一緒に選んでください。表が無いと、本の track と音声ファイルの番号のずれで、一部の語が鳴らなくなります。";
 
 type Task = { name: string; target: AudioTarget; read: () => Promise<Blob> };
 
 /**
  * 選んだファイル（ZIP・音声・時間の表）を取り込む。1本ずつ読んで DB に入れる（全部をメモリに載せない）
  * 単語の音声は、時間の表（今回選んだもの・前に入れたもの）が使うファイルだけを入れる。
- * 時間の表がまだ無いときは、端末にある語の track（wantTracks）の音声だけを入れる（Supplement などは入れない）
+ * 時間の表がまだ無いときは、単語の音声は入れない（v0.11〜。番号のずれで別の中身を入れてしまうため。AUDIT A2）。文法の音声は表なしで入る
+ * 時間の表を選び直したときは、前の表を消してから入れる（古い行が残らないように。AUDIT A9）
  */
 export async function importAudioFiles(
   files: File[],
-  opts: { wantTracks?: Set<number>; now: number; onProgress?: (done: number, total: number) => void },
+  opts: { now: number; onProgress?: (done: number, total: number) => void },
 ): Promise<AudioImportResult> {
-  const result: AudioImportResult = { added: { kinfre: 0, deru1000: 0 }, bytes: 0, segs: 0, skipped: [] };
+  const result: AudioImportResult = { added: { kinfre: 0, deru1000: 0 }, bytes: 0, segs: 0, skipped: [], needIndex: 0 };
+  let indexCleared = false;
   const tasks: Task[] = [];
   // 時間の表を先に読む（どの音声ファイルを使うかが決まる）
   for (const f of files.filter((f) => /\.json$/i.test(f.name))) {
@@ -90,6 +102,10 @@ export async function importAudioFiles(
       continue;
     }
     const segs = parseAudioIndex(text);
+    if (!indexCleared && segs.length) {
+      await db.audioSegs.clear();
+      indexCleared = true;
+    }
     await db.audioSegs.bulkPut(segs);
     result.segs += segs.length;
   }
@@ -104,8 +120,8 @@ export async function importAudioFiles(
       result.skipped.push(`${name}: 時間の表で使わない音声（Supplement など）なので入れません`);
       return false;
     }
-    if (target.deck === "kinfre" && !used.size && opts.wantTracks?.size && !opts.wantTracks.has(target.track ?? -1)) {
-      result.skipped.push(`${name}: 端末に無い track（Supplement など）なので入れません`);
+    if (target.deck === "kinfre" && !used.size) {
+      result.needIndex++;
       return false;
     }
     return true;

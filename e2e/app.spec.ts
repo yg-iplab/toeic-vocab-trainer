@@ -125,7 +125,9 @@ test("読み込み → 周回 → ミス → 再起動しても記録が残る �
   const path = "test-results/backup.json";
   await download.saveAs(path);
   expect(download.suggestedFilename()).toMatch(/^toeic-trainer-backup-\d{8}-\d{4}\.json$/);
-  await expect(page.getByRole("status")).toContainText("保存先「iCloud Drive › TOEICトレーナー › バックアップ」に入っているか");
+  // この画面テストの Chrome には共有の画面が無いので、ダウンロードになったと案内する（v0.11〜。iPhone では共有の画面が開く）
+  await expect(page.getByRole("status")).toContainText("ダウンロードとして保存しています");
+  await expect(page.getByRole("status")).toContainText("保存先「iCloud Drive › TOEICトレーナー › バックアップ」へ移してください");
   await page.screenshot({ path: "test-results/08_backup_place.png", fullPage: true });
 
   // 保存先を変えると、開き直しても残り、案内も変わる
@@ -238,7 +240,7 @@ test("学習記録をやり直す：バックアップを書き出してから�
 
   await page.getByRole("button", { name: "ホーム", exact: true }).click();
   await expect(page.getByText("今日の新しい語 あと 20")).toBeVisible();
-  await expect(page.locator(".stats-row")).toContainText("0/30");
+  await expect(page.locator(".progress-card")).toContainText("解いた 0/30語");
   await page.getByRole("button", { name: "設定", exact: true }).click();
   await expect(page.getByText("単語 30語")).toBeVisible(); // 教材は残る
 });
@@ -319,4 +321,67 @@ test("ほかの端末の記録と合わせる：両方の端末で解いた回�
   await p2.locator("label", { hasText: "合わせて読み込む" }).locator("input[type=file]").setInputFiles(path);
   await expect(p2.getByText(/すべてこの端末に入っています/)).toBeVisible();
   await other.close();
+});
+
+test("教材の進み具合（％）と、いまの実力の目安：模試の点を入れると合計の目安がホームに出て、再起動しても残る", async ({ page }) => {
+  await page.goto("./");
+  await importChapter(page);
+  await page.getByRole("button", { name: "ホーム", exact: true }).click();
+  const progress = page.locator(".progress-card");
+  await expect(progress).toContainText("単語の本編 30語");
+  await expect(progress).toContainText("解いた 0/30語");
+
+  // 10語解く（2語わざと×）→ 解いた 33%（10/30）
+  await page.getByRole("button", { name: "周回を始める" }).click();
+  await page.getByRole("button", { name: /1周目を始める（30語）/ }).click();
+  for (let guard = 0; guard < 20; guard++) {
+    if (await page.locator(".score").isVisible()) break;
+    await answer(page, new Set([2, 5]));
+  }
+  await page.getByRole("button", { name: "ホームへ" }).click();
+  await expect(progress).toContainText("解いた 10/30語");
+  await expect(progress.locator(".pct-row", { hasText: "解いた" })).toContainText("33%");
+  await expect(progress.locator(".pct-row", { hasText: "定着" })).toContainText("0%");
+  await expect(progress.locator(".pace")).toContainText("直近1日は1日 約10語。"); // 今日はじめて10語
+  await expect(page.locator(".stats-row")).toContainText("今日の学習時間");
+
+  const summary = page.locator(".score-card");
+  await expect(summary).toContainText("合計の点は、公式問題集を通しで解いて点を入れると出ます");
+  await expect(summary).toContainText("テスト用レベルの8割まで あと16語"); // 30語の8割＝24語。いま8語○
+  await expect(summary).toContainText("初めて解いた問題が30問になったら出します（いま 0問）");
+  await page.screenshot({ path: "test-results/17_home_progress.png", fullPage: true });
+
+  // 模試の点を入れる
+  await summary.getByRole("button", { name: "くわしく見る・模試の点を入れる" }).click();
+  await expect(page.getByRole("heading", { name: "いまの実力の目安" })).toBeVisible();
+  await page.getByRole("button", { name: "＋ 模試・IPの点を入れる" }).click();
+  await page.locator("label", { hasText: "回の名前" }).locator("input").fill("テスト模試1");
+  await page.getByLabel("L の下限").fill("330");
+  await page.getByLabel("L の上限").fill("390");
+  await page.getByLabel("R の下限").fill("360"); // 下限が上限より大きい → 入らない
+  await page.getByLabel("R の上限").fill("300");
+  await page.getByRole("button", { name: "保存する" }).click();
+  await expect(page.getByRole("alert")).toContainText("5〜495の5点きざみ");
+  await page.getByLabel("R の下限").fill("300");
+  await page.getByLabel("R の上限").fill("360");
+  await page.getByRole("button", { name: "保存する" }).click();
+  await expect(page.locator(".mock-list")).toContainText("テスト模試1");
+  await expect(page.locator(".score-total").first()).toContainText("630–750");
+  await expect(page.getByText("800点まで あと50〜170点。")).toBeVisible();
+  await page.screenshot({ path: "test-results/18_score.png", fullPage: true });
+
+  // IP の点は表に残るが、合計の目安には使わない
+  await page.getByRole("button", { name: "＋ 模試・IPの点を入れる" }).click();
+  await page.locator("label", { hasText: "種類" }).locator("select").selectOption("ip");
+  await page.getByLabel("L の下限").fill("400");
+  await page.getByLabel("R の下限").fill("380");
+  await page.getByRole("button", { name: "保存する" }).click();
+  await expect(page.locator(".mock-list")).toContainText("780");
+  await expect(page.locator(".score-total").first()).toContainText("630–750");
+
+  // 再起動しても残る → ホームに合計の目安
+  await page.reload();
+  await expect(summary).toContainText("630–750");
+  await expect(summary).toContainText("L 330–390・R 300–360");
+  await expect(progress).toContainText("解いた 10/30語");
 });

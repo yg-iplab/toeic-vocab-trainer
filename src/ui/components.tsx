@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { loadAudioBlob, type ClipRef, type ItemClips } from "../data/audio";
 import { noLabel } from "../data/stats";
 import { tipsButtonLabel, type TipsRef } from "../data/tips";
-import { cleanExample, exampleMissesWord, exampleText, highlightParts, vocabFromExplanation } from "../lib/itemText";
+import { cleanExample, exampleMissesWord, exampleText, fixOcrCase, highlightParts, joinJaSpaces, noteLines, vocabFromExplanation } from "../lib/itemText";
 import { clipUrl, playClip, readyUrl } from "../lib/audioPlayer";
 import { canSpeak, filledSentence, speak } from "../lib/speech";
 import { LETTERS, type CardState, type ChapterInfo, type DeruItem, type Item, type KinfreItem, type Status, type UserNote } from "../types";
@@ -180,11 +180,11 @@ export function ItemInfo({
 }) {
   const raw = exampleText(item);
   // v0.8〜 表示のときだけ読み取りのかけらを落とし、見出し語を太字にする（章ファイルは書き換えない）
-  const example = raw ? cleanExample(raw, item.word) : undefined;
+  const example = raw ? fixOcrCase(cleanExample(raw, item.word)) : undefined; // v0.11〜 大文字・小文字の読み違いも直す
   const missing = exampleMissesWord(item);
   return (
     <div className="item-info">
-      <p className="ja">{item.ja}</p>
+      <p className="ja">{joinJaSpaces(item.ja)}</p>
       <div className="speak-row">
         <SpeakButton text={item.word} label="単語" rate={speechRate} officialRate={officialRate} clip={clips.word} />
         {(example || clips.example) && <SpeakButton text={example ?? ""} label="例文" rate={speechRate} officialRate={officialRate} clip={clips.example} />}
@@ -212,13 +212,23 @@ export function ItemInfo({
             </p>
           )}
           {example && item.example_fixed && <p className="example-warn">🎧 抜けていた語を公式音声の聞き取りで補った例文です</p>}
-          {item.example_ja && <p className="example-ja">{item.example_ja}</p>}
+          {item.example_ja && <p className="example-ja">{joinJaSpaces(item.example_ja)}</p>}
         </div>
       )}
       {item.notes_right && (
         <details className="notes" open>
           <summary>右欄の補足（教材）</summary>
-          <p>{item.notes_right}</p>
+          {/* v0.11〜 行の折り返しの空白を落とし、本のアイコンごとに行を分ける（章ファイルは書き換えない） */}
+          {noteLines(item.notes_right).map((l, i) => (
+            <p key={i} className="note-line">
+              {l.icon && (
+                <span className={`note-icon ${l.icon === "▸" ? "unknown" : ""}`} title={l.icon === "▸" ? "本のアイコン（読み取れなかった）" : undefined}>
+                  {l.icon}
+                </span>
+              )}
+              {l.text}
+            </p>
+          ))}
         </details>
       )}
       {item.mnemonic_src && (

@@ -128,7 +128,7 @@ export type CardState = {
   last_correct?: boolean;
 };
 
-export type Mode = "round" | "daily";
+export type Mode = "round" | "daily" | "exam"; // exam＝タイマー模試（v0.11〜）
 export type Format = "mc" | "flip" | "part5"; // 4択 / めくる / Part 5
 export type KinfreFormat = "mc" | "flip";
 export type Rating = 1 | 2 | 3 | 4; // もう一度 / 難しい / 正解 / 簡単
@@ -150,6 +150,7 @@ export type ReviewLog = {
   unsure: boolean;
   rating: Rating;
   retry: boolean; // セット内のもう一度
+  exam?: string; // タイマー模試の1回の印（同じ回の回答に同じ値。v0.11〜）
 };
 
 /** 自分のメモ（既存オーバーレイと同じ項目。単語は custom_example、文法は custom_note） */
@@ -204,7 +205,25 @@ export type Settings = {
   backupPlace: string;
 };
 
-export const DEFAULT_BACKUP_PLACE = "iCloud Drive › TOEICトレーナー › バックアップ";
+/** 模試・IPの種類（v0.10〜） */
+export type MockKind = "official" | "ip" | "other";
+
+/**
+ * 模試・IPの点（v0.10〜）。自分で入れる。meta "mockScores" に置くのでバックアップにも入る。教材の文は入れない
+ * 公式問題集は本の換算表の参考スコア範囲を範囲のまま、IP は画面の点（下限＝上限）
+ */
+export type MockScore = {
+  id: string;
+  date: string; // YYYY-MM-DD
+  kind: MockKind;
+  label: string; // 例「公式12 T1」（自分で書く）
+  l?: [number, number]; // リスニングの範囲（Rだけの回は無し）
+  r?: [number, number]; // リーディングの範囲
+  updatedAt: number;
+  deletedAt?: number; // 消した印（ほかの端末の記録と合わせたときに戻ってこないように）
+};
+
+export const DEFAULT_BACKUP_PLACE ="iCloud Drive › TOEICトレーナー › バックアップ";
 
 export const DEFAULT_SETTINGS: Settings = {
   deck: "kinfre",

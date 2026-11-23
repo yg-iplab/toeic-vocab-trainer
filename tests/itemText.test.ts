@@ -44,10 +44,11 @@ describe("音声から補った例文の印", () => {
 
 describe("解説から拾う語彙", () => {
   it("「英語（訳）」の組を、出てきた順に・同じ語は1回だけ", () => {
-    const text = "空所には fictadverb（架空の副詞）が入る。(A) fictadj（架空の形容詞）は形容詞。(B) fictadverb（架空の副詞）";
+    // v0.11〜 訳に文法の用語（副詞・形容詞など）があるものは語の意味ではないので拾わない。ここでは用語の無い架空の訳で確かめる
+    const text = "空所には fictadverb（架空の意味A）が入る。(A) fictadj（架空の意味B）は形容詞。(B) fictadverb（架空の意味A）";
     expect(vocabFromExplanation(text)).toEqual([
-      { en: "fictadverb", ja: "架空の副詞" },
-      { en: "fictadj", ja: "架空の形容詞" },
+      { en: "fictadverb", ja: "架空の意味A" },
+      { en: "fictadj", ja: "架空の意味B" },
     ]);
   });
 

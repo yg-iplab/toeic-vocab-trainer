@@ -38,13 +38,18 @@ describe("バックアップの保存先", () => {
     );
   });
 
+  it("共有できずダウンロードになったときは、そう案内する（v0.11）", () => {
+    expect(backupDoneMessage("b.json", "架空ドライブ › 保管", "downloaded")).toContain("ダウンロードとして保存しています");
+    expect(backupDoneMessage("b.json", "架空ドライブ › 保管", "downloaded")).toContain("保存先「架空ドライブ › 保管」へ移してください");
+  });
+
   it("共有の画面にはファイルだけを渡す（title を渡すと iPhone がファイル名だけの .txt も保存するため）", async () => {
     const shared: ShareData[] = [];
     (globalThis as Record<string, unknown>).navigator = {
       canShare: () => true,
       share: async (d: ShareData) => void shared.push(d),
     };
-    expect(await saveTextFile("x.json", "{}", "application/json")).toBe(true);
+    expect(await saveTextFile("x.json", "{}", "application/json")).toBe("shared");
     expect(shared).toHaveLength(1);
     expect(Object.keys(shared[0])).toEqual(["files"]);
     expect(shared[0].files?.[0].name).toBe("x.json");

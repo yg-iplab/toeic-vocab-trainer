@@ -18,6 +18,7 @@ export type AnswerInput = {
   rating: Rating;
   retry: boolean;
   now: number;
+  exam?: string; // タイマー模試の1回の印
 };
 
 export async function recordAnswer(a: AnswerInput, scheduler: FSRS): Promise<CardState> {
@@ -38,6 +39,7 @@ export async function recordAnswer(a: AnswerInput, scheduler: FSRS): Promise<Car
       unsure: a.unsure,
       rating: a.rating,
       retry: a.retry,
+      ...(a.exam ? { exam: a.exam } : {}),
     };
     await db.logs.add(log);
     await db.cards.put(next);

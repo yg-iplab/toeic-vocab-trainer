@@ -7,14 +7,37 @@ export function canSpeak(): boolean {
   return typeof window !== "undefined" && "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
 }
 
-/** 英語（米国）の声。端末の中にある声を優先する */
+/**
+ * Mac・iPhone に入っている、効果音のような遊びの声（ふつうの読み上げに使わない）。v0.11〜（AUDIT A3）
+ * 声の名前は端末の言語設定で変わらない英語名
+ */
+export const NOVELTY_VOICES = [
+  "Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Deranged", "Fred", "Good News", "Hysterical",
+  "Jester", "Junior", "Kathy", "Organ", "Pipe Organ", "Princess", "Ralph", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox",
+];
+/** 聞き取りやすい米国英語の声（あれば、この順に使う） */
+export const PREFERRED_VOICES = ["Samantha", "Ava", "Allison", "Susan", "Nicky", "Alex", "Tom", "Evan", "Zoe", "Joelle", "Aaron"];
+
+type VoiceLike = Pick<SpeechSynthesisVoice, "name" | "lang" | "localService">;
+
+/**
+ * 英語の声を選ぶ（v0.11〜）。遊びの声は使わない。米国英語 → 好きな順の名前（高音質版を先に）→ 端末の中の声 → ほかの英語の声
+ */
+export function pickEnglishVoice<T extends VoiceLike>(voices: T[]): T | undefined {
+  const base = (v: VoiceLike) => v.name.replace(/\s*\(.*\)\s*$/, "").replace(/^com\.apple\.\S+\.(\w+)$/, "$1");
+  const ok = voices.filter((v) => /^en/i.test(v.lang) && !NOVELTY_VOICES.includes(base(v)));
+  const us = ok.filter((v) => /^en[-_]US/i.test(v.lang));
+  const quality = (v: VoiceLike) => (/(Premium|Enhanced|プレミアム|拡張)/.test(v.name) ? 0 : 1);
+  for (const name of PREFERRED_VOICES) {
+    const hit = us.filter((v) => base(v) === name).sort((a, b) => quality(a) - quality(b))[0];
+    if (hit) return hit;
+  }
+  return us.find((v) => v.localService) ?? us[0] ?? ok[0];
+}
+
+/** 英語（米国）の声 */
 function englishVoice(): SpeechSynthesisVoice | undefined {
-  const voices = window.speechSynthesis.getVoices();
-  return (
-    voices.find((v) => v.lang === "en-US" && v.localService) ??
-    voices.find((v) => v.lang.replace("_", "-").startsWith("en-US")) ??
-    voices.find((v) => v.lang.startsWith("en"))
-  );
+  return pickEnglishVoice(window.speechSynthesis.getVoices());
 }
 
 /** 読み上げる（前の読み上げは止める）。読めないときは false */

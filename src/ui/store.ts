@@ -2,9 +2,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FSRS } from "ts-fsrs";
 import { db, getMeta, getSettings } from "../data/db";
+import { loadMocks } from "../data/mocks";
 import { sectionChapterIndex } from "../data/tips";
 import { makeScheduler } from "../srs/scheduler";
-import type { AudioSeg, CardState, ChapterInfo, Item, ReviewLog, Round, Settings, TipsDoc, UserNote } from "../types";
+import type { AudioSeg, CardState, ChapterInfo, Item, MockScore, ReviewLog, Round, Settings, TipsDoc, UserNote } from "../types";
 import { DEFAULT_SETTINGS } from "../types";
 
 export type StoreData = {
@@ -21,6 +22,7 @@ export type StoreData = {
   lastBackupAt?: number;
   audioKeys: Set<string>; // 端末に入っている公式音声（key だけ。音声そのものは鳴らすときに読む）
   audioSegs: Map<string, AudioSeg>; // 単語の音声の「何秒〜何秒」
+  mocks: MockScore[]; // 模試・IPの点（消した印のあるものも含む。表示は visibleMocks で）
   error?: unknown; // データベースを開けなかったとき（「読み込み中…」のまま止めずに理由を出す）
 };
 
@@ -37,6 +39,7 @@ const EMPTY: StoreData = {
   settings: DEFAULT_SETTINGS,
   audioKeys: new Set(),
   audioSegs: new Map(),
+  mocks: [],
 };
 
 export type Store = StoreData & {
@@ -47,7 +50,7 @@ export type Store = StoreData & {
 
 /** 端末内のデータベースから全部読む */
 async function loadAll(): Promise<StoreData> {
-  const [items, chapters, tips, cards, notes, logs, rounds, settings, lastBackupAt, audioKeys, audioSegs] = await Promise.all([
+  const [items, chapters, tips, cards, notes, logs, rounds, settings, lastBackupAt, audioKeys, audioSegs, mocks] = await Promise.all([
     db.items.orderBy("order").toArray(),
     db.chapters.orderBy("key").toArray(),
     db.tips.toArray(),
@@ -59,6 +62,7 @@ async function loadAll(): Promise<StoreData> {
     getMeta<number | undefined>("lastBackupAt", undefined),
     db.audio.toCollection().primaryKeys(),
     db.audioSegs.toArray(),
+    loadMocks(),
   ]);
   return {
     loaded: true,
@@ -74,6 +78,7 @@ async function loadAll(): Promise<StoreData> {
     lastBackupAt,
     audioKeys: new Set(audioKeys),
     audioSegs: new Map(audioSegs.map((s) => [s.id, s])),
+    mocks,
   };
 }
 
