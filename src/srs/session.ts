@@ -30,6 +30,7 @@ export function poolOf(items: Item[], settings: Pick<Settings, "includeSupplemen
 /** 訳を意味ごとに分ける（「／」「、」などで区切り、かっこの中・〜・空白を外す）。誤答の重なりを見るため */
 export function meaningParts(ja: string): string[] {
   return ja
+    .replace(/〔[^〕]*〕/g, "") // v0.12〜 動詞の〔自〕〔他〕の印は意味に入れない
     .replace(/[（(][^）)]*[）)]/g, "")
     .split(/[／/、，,；;]/)
     .map((s) => s.replace(/[〜～~\s]/g, ""))

@@ -160,7 +160,14 @@ const ICONS = "例類関動名形副前反接";
 export const ICON_FIX: Record<string, string> = { 題: "類", 各: "名", 型: "形" };
 /** 読み取りで別の字になったアイコンのうち、元が分からないもの（中身が品詞・関連語・語句でまちまち）。「▸」で出す */
 export const ICON_UNKNOWN = "図園國西回宮同国";
-const ICON_RE = new RegExp(`(?:^|(?<=[\\s）)。、]))([${ICONS}${Object.keys(ICON_FIX).join("")}${ICON_UNKNOWN}])\\s?(?=['A-Za-z])`, "g");
+// v0.12〜 品詞が2つある派生語は「名形 fakeword」のようにアイコンを2字並べる（章ファイルの直し 2026-12-01）
+const ICON_RE = new RegExp(`(?:^|(?<=[\\s）)。、]))([${ICONS}${Object.keys(ICON_FIX).join("")}${ICON_UNKNOWN}]{1,2})\\s?(?=['A-Za-z])`, "g");
+
+/** アイコンの字（1〜2字）を印にする。確かな読み違いは直し、元が分からない字が混ざれば「▸」 */
+function iconOf(chars: string): string {
+  if ([...chars].some((c) => ICON_UNKNOWN.includes(c))) return "▸";
+  return [...chars].map((c) => ICON_FIX[c] ?? c).join("");
+}
 
 export type NoteLine = { icon?: string; text: string }; // icon は "類" など。元が分からないものは "▸"
 
@@ -182,8 +189,7 @@ export function noteLines(text: string): NoteLine[] {
     .replace(/ {2,}/g, " ");
   const marks: { at: number; icon?: string; len: number }[] = [];
   for (const m of t.matchAll(ICON_RE)) {
-    const c = m[1];
-    marks.push({ at: m.index ?? 0, icon: ICON_FIX[c] ?? (ICON_UNKNOWN.includes(c) ? "▸" : c), len: m[0].length });
+    marks.push({ at: m.index ?? 0, icon: iconOf(m[1]), len: m[0].length });
   }
   for (const m of t.matchAll(/(?<=\S)\s*※/g)) marks.push({ at: m.index ?? 0, len: m[0].length - 1 });
   marks.sort((a, b) => a.at - b.at);
