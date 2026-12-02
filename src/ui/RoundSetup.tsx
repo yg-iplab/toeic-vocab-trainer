@@ -1,7 +1,8 @@
 // 周回の始め方を選ぶ画面（表示中の教材ごとに範囲の選び方が変わる）
 import { useEffect, useMemo, useState } from "react";
 import { unit, weakIds } from "../data/stats";
-import { isMockChapter, roundItemIds, type RoundScope } from "../srs/session";
+import { partName } from "../data/parseKinfre";
+import { isMockChapter, isSuppScope, roundItemIds, type RoundScope } from "../srs/session";
 import type { DeruItem, KinfreItem, Round } from "../types";
 import { TopBar } from "./components";
 import type { Store } from "./store";
@@ -10,6 +11,8 @@ type Props = {
   store: Store;
   activeRound?: Round;
   nextNo: number;
+  suppRound?: Round; // v0.14〜 Supplement・Column の周回（本編と別の枠）
+  suppNextNo?: number;
   onStart: (scope: RoundScope, label: string, order: Round["order"]) => void;
   onBack: () => void;
 };
@@ -22,7 +25,10 @@ export function RoundSetup(props: Props) {
   const [picked, setPicked] = useState<Picked | null>(null);
   const scope = picked ?? { scope: { kind: "all" } as RoundScope, label: "" };
   const count = roundItemIds(props.store.items, scope.scope, "seq", Math.random, deck).length;
-  const { activeRound, nextNo } = props;
+  // v0.14〜 Supplement・Column を選んだときは、Supplement の枠の周回だけが入れ替わる（本編の周回はそのまま）
+  const supp = isSuppScope(scope.scope);
+  const activeRound = supp ? props.suppRound : props.activeRound;
+  const nextNo = supp ? (props.suppNextNo ?? 1) : props.nextNo;
 
   return (
     <div className="screen">
@@ -30,6 +36,11 @@ export function RoundSetup(props: Props) {
       {activeRound && (
         <p className="card warn">
           進行中の「{activeRound.label}」（{activeRound.cursor}/{activeRound.itemIds.length}）は、ここで終了扱いになります。記録は残ります。
+        </p>
+      )}
+      {supp && props.activeRound && (
+        <p className="card">
+          Supplement・Column の周回は本編とは別に進みます。本編の「{props.activeRound.label}」はそのまま続けられます。
         </p>
       )}
       <section className="card form">
@@ -60,8 +71,23 @@ function useReport(onChange: (p: Picked) => void, p: Picked) {
 }
 
 function KinfreScope({ store, onChange }: { store: Store; onChange: (p: Picked) => void }) {
-  type Choice = "all" | "section" | "track" | "range" | "weak";
+  type Choice = "all" | "section" | "track" | "range" | "weak" | "part" | "supp";
   const main = useMemo(() => store.items.filter((i): i is KinfreItem => i.deck === "kinfre" && i.part === "main"), [store.items]);
+  // v0.14〜 Supplement・Column（本の順）と、それぞれの題（章ファイルの「章」の最初の区切り）と語数
+  const parts = useMemo(() => {
+    const m = new Map<string, { part: string; title: string; n: number; order: number }>();
+    for (const i of store.items) {
+      if (i.deck !== "kinfre" || i.part === "main") continue;
+      const p = m.get(i.part) ?? { part: i.part, title: i.section.split(" / ")[0] || partName(i.part), n: 0, order: i.order };
+      p.n++;
+      p.order = Math.min(p.order, i.order);
+      m.set(i.part, p);
+    }
+    return [...m.values()].sort((a, b) => a.order - b.order);
+  }, [store.items]);
+  const suppTotal = parts.reduce((s, p) => s + p.n, 0);
+  const [part, setPart] = useState(parts[0]?.part ?? "");
+  const partNow = parts.some((p) => p.part === part) ? part : (parts[0]?.part ?? "");
   const sections = useMemo(() => [...new Set(main.map((i) => i.section))], [main]);
   const tracks = useMemo(() => [...new Set(main.map((i) => i.track).filter((t): t is number => t !== undefined))], [main]);
   const maxNo = main.reduce((m, i) => Math.max(m, i.no), 0);
@@ -88,6 +114,10 @@ function KinfreScope({ store, onChange }: { store: Store; onChange: (p: Picked) 
         return { scope: { kind: "range", from, to }, label: `${from}–${to}` };
       case "weak":
         return { scope: { kind: "ids", ids: weak }, label: `苦手だけ ${weakFrom}–${weakTo}` };
+      case "part":
+        return { scope: { kind: "part", part: partNow }, label: parts.find((p) => p.part === partNow)?.title ?? partName(partNow) };
+      case "supp":
+        return { scope: { kind: "supp" }, label: "Supplement・Column すべて" };
     }
   })();
   useReport(onChange, picked);
@@ -140,6 +170,26 @@ function KinfreScope({ store, onChange }: { store: Store; onChange: (p: Picked) 
             <input type="number" inputMode="numeric" min={1} max={maxNo} value={weakTo} onChange={(e) => setWeakTo(Number(e.target.value))} aria-label="苦手だけ：まで" />
           </div>
           <p className="sub">いまの対象：{weak.length}語。試験前の仕上げ（12/18 など）に使います。</p>
+        </>
+      )}
+      {parts.length > 0 && (
+        <>
+          <label className="radio">
+            <input type="radio" checked={choice === "part"} onChange={() => setChoice("part")} /> Supplement・Column ごと
+          </label>
+          {choice === "part" && (
+            <select value={partNow} onChange={(e) => setPart(e.target.value)} aria-label="Supplement・Column">
+              {parts.map((p) => (
+                <option key={p.part} value={p.part}>
+                  {p.title}（{p.n}問）
+                </option>
+              ))}
+            </select>
+          )}
+          <label className="radio">
+            <input type="radio" checked={choice === "supp"} onChange={() => setChoice("supp")} /> Supplement・Column すべて（{suppTotal}問）
+          </label>
+          {(choice === "part" || choice === "supp") && <p className="sub">本編の周回とは別に進みます（本編の周回は閉じません）。</p>}
         </>
       )}
     </>

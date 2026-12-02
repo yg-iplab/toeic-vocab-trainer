@@ -2,7 +2,7 @@
 import { useMemo } from "react";
 import { latestFullOfficial, rangeText, totalRange } from "../data/mocks";
 import { dayDiff, deckPace, type Pace } from "../data/pace";
-import { deckProgress, part5Estimate, pct, vocabLevel, type Band, type DeckProgress, type Part5Estimate } from "../data/progress";
+import { deckProgress, part5Estimate, pct, suppProgress, vocabLevel, type Band, type DeckProgress, type Part5Estimate } from "../data/progress";
 import { logsOfDeck } from "../data/stats";
 import { formatDayJa } from "../lib/date";
 import type { Deck } from "../types";
@@ -90,9 +90,18 @@ export function paceText(pace: Pace, unit: string, examDate: string): string {
   return `${head}${at}試験の前日までに全部解くには1日 ${pace.needPerDay}${unit}（残り ${pace.unsolved}${unit}・${pace.daysLeft}日）。`;
 }
 
+/** v0.14〜 Supplement・Column の進み具合（本編とは別の表） */
+function useSuppProgress(store: Store, deck: Deck): DeckProgress | null {
+  return useMemo(
+    () => (deck === "kinfre" ? suppProgress(store.items, store.cards, logsOfDeck(store.logs, "kinfre")) : null),
+    [store.items, store.cards, store.logs, deck],
+  );
+}
+
 /** ホーム：表示中の教材の進み具合 */
 export function DeckProgressCard({ store, deck }: { store: Store; deck: Deck }) {
   const p = useDeckProgress(store, deck);
+  const supp = useSuppProgress(store, deck);
   const pace = useDeckPace(store, deck, p);
   if (p.total === 0) return null;
   const u = deck === "deru1000" ? "問" : "語";
@@ -114,6 +123,14 @@ export function DeckProgressCard({ store, deck }: { store: Store; deck: Deck }) 
       </p>
       <p className="pace">📅 {paceText(pace, u, store.settings.examDate)}</p>
       {p.bands.length > 1 && <BandTable bands={p.bands} />}
+      {supp && supp.total > 0 && (
+        <>
+          <h3 className="supp-head">
+            Supplement・Column<span className="sub">（{supp.total}問。上の本編の％には入れていません）</span>
+          </h3>
+          <BandTable bands={supp.bands} />
+        </>
+      )}
       <p className="hint">解いた＝1回以上答えた。定着＝最後が○で、次の復習まで3週間以上もつ見込み（記録画面の「覚えた」と同じ）。</p>
     </section>
   );

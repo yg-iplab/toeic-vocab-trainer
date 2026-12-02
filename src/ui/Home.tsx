@@ -1,6 +1,6 @@
 // ホーム画面（上で「単語」「文法」を切り替える。記録は1つのまま）
 import { useState } from "react";
-import { KINFRE_DATA_VERSION, staleKinfreCount, versionLabel } from "../data/dataVersion";
+import { KINFRE_DATA_VERSION, staleKinfreCount, staleSuppCount, SUPP_DATA_VERSION, versionLabel } from "../data/dataVersion";
 import { saveSettings } from "../data/db";
 import { formatDuration, studyTimeSummary } from "../data/pace";
 import { dayStats, logsOfDeck, newIntroducedOn, unit } from "../data/stats";
@@ -21,6 +21,7 @@ export const DECK_LABEL: Record<Deck, string> = { kinfre: "単語", deru1000: "�
 export function Home({
   store,
   activeRound,
+  suppRound,
   standalone,
   onDaily,
   onExtra,
@@ -34,6 +35,7 @@ export function Home({
 }: {
   store: Store;
   activeRound?: Round;
+  suppRound?: Round; // v0.14〜 Supplement・Column の周回（本編の周回と別に進む）
   standalone: boolean;
   onDaily: () => void;
   onExtra: () => void; // 今日の分が終わったあと、期限前の語を追加で回す
@@ -73,6 +75,7 @@ export function Home({
   const missedEver = pool.filter((i) => (store.cards.get(i.id)?.miss_count ?? 0) > 0).length;
   const hasItems = store.items.some((i) => i.deck === deck);
   const staleWords = deck === "kinfre" ? staleKinfreCount(store.items) : 0; // v0.13〜 古い版の章ファイルから読み込んだ語
+  const staleSupp = deck === "kinfre" ? staleSuppCount(store.items) : 0; // v0.14〜 写真から作り直す前の Supplement
 
   const daysSinceBackup = store.lastBackupAt ? Math.floor((now - store.lastBackupAt) / 86400000) : null;
   const needBackup = store.logs.length > 0 && (daysSinceBackup === null || daysSinceBackup >= BACKUP_REMIND_DAYS);
@@ -135,6 +138,18 @@ export function Home({
           <p>
             <b>単語の教材データが古い版です（{staleWords}語）。</b>
             訳・例文・右欄の補足・品詞を直した章ファイル（{versionLabel(KINFRE_DATA_VERSION)} 版）があります。設定 →「教材データを読み込む」で Drive の <code>kinfre/chapters</code> の .md（本編10本）を選び直してください。学習の記録はそのままです。
+          </p>
+          <button className="btn small" onClick={onGoSettings}>
+            設定を開く
+          </button>
+        </section>
+      )}
+
+      {staleSupp > 0 && (
+        <section className="card warn stale-data">
+          <p>
+            <b>Supplement の教材データが古い版です（{staleSupp}語）。</b>
+            本の写真から作り直した Supplement 1〜7・Column 2 の章ファイル（{versionLabel(SUPP_DATA_VERSION)} 版）があります。設定 →「教材データを読み込む」で Drive の <code>kinfre/chapters</code> の s01〜s07・c02 の .md（8本）を選び直してください。古い Supplement の語は読み込み直すと消えます（本編の記録はそのままです）。
           </p>
           <button className="btn small" onClick={onGoSettings}>
             設定を開く
@@ -224,6 +239,18 @@ export function Home({
                   周回を始める
                 </button>
               </>
+            )}
+            {suppRound && (
+              <div className="supp-round">
+                <p className="round-label">{suppRound.label}</p>
+                <ProgressBar value={suppRound.cursor} max={suppRound.itemIds.length} label="Supplement の周回の進み具合" />
+                <p className="sub">
+                  {suppRound.cursor} / {suppRound.itemIds.length} {u}（本編の周回とは別に進みます）
+                </p>
+                <button className="btn" onClick={() => onContinueRound(suppRound)}>
+                  Supplement の続きから（{Math.min(setSize, suppRound.itemIds.length - suppRound.cursor)}問）
+                </button>
+              </div>
             )}
           </section>
 

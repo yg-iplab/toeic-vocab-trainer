@@ -16,13 +16,84 @@ export function exampleMissesWord(item: ExampleSource): boolean {
   const head = item.word.trim().split(/\s+/)[0]?.toLowerCase().replace(/[^a-z'-]/g, "") ?? "";
   if (!text || !head) return false;
   const stem = head.slice(0, Math.max(3, head.length - 3));
-  return !text.toLowerCase().includes(stem);
+  if (text.toLowerCase().includes(stem)) return false;
+  // v0.14〜 語幹で探せない不規則な活用（過去形など）も入っている扱いにする
+  const tokens: string[] = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  return !(IRREGULAR[head] ?? []).some((f) => tokens.includes(f));
 }
 
-/** 見出し語の最初の語（小文字・前後の記号なし）と、その語幹（末尾3文字を除く・最低3文字） */
-function headOf(word: string): { head: string; stem: string } {
+/**
+ * 語幹（末尾3文字を除く）では見つからない不規則な活用（v0.14〜。例文の中の見出し語を探すときだけ使う）
+ * 見出し語が原形で、例文では過去形・過去分詞になっているとき（一般的な不規則動詞の表。教材の語の一覧ではない）
+ */
+const IRREGULAR: Record<string, string[]> = {
+  arise: ["arose", "arisen"],
+  bear: ["bore", "borne"],
+  become: ["became"],
+  bring: ["brought"],
+  build: ["built"],
+  buy: ["bought"],
+  catch: ["caught"],
+  come: ["came"],
+  deal: ["dealt"],
+  do: ["did"],
+  draw: ["drew", "drawn"],
+  drive: ["drove"],
+  fall: ["fell"],
+  feel: ["felt"],
+  find: ["found"],
+  fly: ["flew", "flown"],
+  get: ["got"],
+  give: ["gave"],
+  go: ["went"],
+  grow: ["grew", "grown"],
+  hang: ["hung"],
+  have: ["had"],
+  hold: ["held"],
+  keep: ["kept"],
+  know: ["knew", "known"],
+  lay: ["laid"],
+  lead: ["led"],
+  leave: ["left"],
+  lend: ["lent"],
+  lie: ["lay", "lain"],
+  make: ["made"],
+  mean: ["meant"],
+  meet: ["met"],
+  overcome: ["overcame"],
+  pay: ["paid"],
+  rise: ["rose", "risen"],
+  run: ["ran"],
+  say: ["said"],
+  see: ["saw", "seen"],
+  seek: ["sought"],
+  sell: ["sold"],
+  send: ["sent"],
+  shake: ["shook"],
+  sit: ["sat"],
+  sleep: ["slept"],
+  speak: ["spoke", "spoken"],
+  spend: ["spent"],
+  stand: ["stood"],
+  stick: ["stuck"],
+  strike: ["struck"],
+  take: ["took"],
+  teach: ["taught"],
+  tear: ["tore", "torn"],
+  tell: ["told"],
+  think: ["thought"],
+  throw: ["threw", "thrown"],
+  understand: ["understood"],
+  undertake: ["undertook"],
+  wear: ["wore", "worn"],
+  win: ["won"],
+  write: ["wrote", "written"],
+};
+
+/** 見出し語の最初の語（小文字・前後の記号なし）と、その語幹（末尾3文字を除く・最低3文字）と、不規則な活用 */
+function headOf(word: string): { head: string; stem: string; forms: string[] } {
   const head = (word.trim().split(/\s+/)[0] ?? "").toLowerCase().replace(/[^a-z0-9'-]/g, "").replace(/^[-']+|[-']+$/g, "");
-  return { head, stem: head.slice(0, Math.max(3, head.length - 3)) };
+  return { head, stem: head.slice(0, Math.max(3, head.length - 3)), forms: IRREGULAR[head] ?? [] };
 }
 
 /** 語の芯（小文字・前後の記号を外す。語の中のハイフンは残す） */
@@ -30,9 +101,9 @@ const coreOf = (token: string) => token.toLowerCase().replace(/^[^a-z0-9]+|[^a-z
 
 /** いくつかの語の中で、見出し語に当たるもの（同じ語 → 見出し語で始まる語 → 語幹で始まる語 の順）。無ければ -1 */
 function findHead(cores: (string | null)[], word: string): number {
-  const { head, stem } = headOf(word);
+  const { head, stem, forms } = headOf(word);
   if (!head) return -1;
-  for (const ok of [(c: string) => c === head, (c: string) => c.startsWith(head), (c: string) => c.startsWith(stem)]) {
+  for (const ok of [(c: string) => c === head, (c: string) => c.startsWith(head), (c: string) => forms.includes(c), (c: string) => c.startsWith(stem)]) {
     const i = cores.findIndex((c) => c !== null && c !== "" && ok(c));
     if (i >= 0) return i;
   }
@@ -85,7 +156,9 @@ export function highlightParts(text: string, word: string): TextPart[] {
   const words = word.trim().split(/\s+/).filter(Boolean);
   if (words.length > 1) {
     const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const m = new RegExp(`\\b${words.map(esc).join("\\s+")}\\b`, "i").exec(text);
+    // v0.14〜 2語以上の見出し語の最初の語は、不規則な活用でもよい（原形 → 過去形）
+    const first = [words[0], ...headOf(word).forms].map(esc).join("|");
+    const m = new RegExp(`\\b(?:${first})\\s+${words.slice(1).map(esc).join("\\s+")}\\b`, "i").exec(text);
     if (m) return split(m.index, m[0].length);
   }
   const tokens = [...text.matchAll(/[A-Za-z0-9][A-Za-z0-9'-]*[A-Za-z0-9]|[A-Za-z0-9]/g)];
@@ -155,7 +228,7 @@ export function fixOcrCase(text: string): string {
 }
 
 /** 本のアイコン（品詞・類義語・反意語・関連語・例）として、そのまま出す字 */
-const ICONS = "例類関動名形副前反接";
+const ICONS = "例類関動名形副前反接略複"; // v0.14〜 略（略語）・複（複数形）は Supplement 2・3、Column 2 の添え書き
 /** 読み取りで別の字になったアイコンのうち、字の形と中身（後ろの語）がそろって確かなもの */
 export const ICON_FIX: Record<string, string> = { 題: "類", 各: "名", 型: "形" };
 /** 読み取りで別の字になったアイコンのうち、元が分からないもの（中身が品詞・関連語・語句でまちまち）。「▸」で出す */

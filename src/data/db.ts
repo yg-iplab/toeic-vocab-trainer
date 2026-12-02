@@ -90,9 +90,26 @@ export async function saveSettings(s: Settings) {
   await setMeta("settings", s);
 }
 
-/** 教材を取り込む。学習記録（cards・logs・notes）には触らない */
+/** 教材を取り込む。学習記録（cards・logs・notes）には触らない（v0.14〜 Supplement で見出し語が変わった番号の cards だけは消す） */
 export async function upsertItems(items: Item[], chapters: ChapterInfo[] = []) {
-  await db.transaction("rw", db.items, db.chapters, db.meta, async () => {
+  await db.transaction("rw", db.items, db.cards, db.chapters, db.meta, async () => {
+    // v0.14〜 Supplement・Column の章ファイルは1本で1つの Supplement 全部。読み込んだ Supplement は、新しいファイルに無い古い語を消す
+    // （2026-12-03 に写真から作り直したとき、番号の振り方が変わったため。本編は track ごとの分割ファイルなので消さない）
+    // 同じ番号で見出し語が変わった語は、前の語の覚え具合（cards）を消して新しい語として出す。解いた記録（logs）とメモ（notes）は残す
+    const parts = new Set(items.filter((i) => i.deck === "kinfre" && i.part !== "main" && i.dataVersion).map((i) => (i as { part: string }).part));
+    if (parts.size) {
+      const incoming = new Map(items.map((i) => [i.id, i]));
+      const old = (await db.items.toArray()).filter((i) => i.deck === "kinfre" && parts.has(i.part));
+      const stale = old.filter((i) => !incoming.has(i.id)).map((i) => i.id);
+      if (stale.length) await db.items.bulkDelete(stale);
+      const changed = old
+        .filter((i) => {
+          const n = incoming.get(i.id);
+          return i.deck === "kinfre" && n?.deck === "kinfre" && n.word.trim() !== i.word.trim();
+        })
+        .map((i) => i.id);
+      if (changed.length) await db.cards.bulkDelete(changed);
+    }
     await db.items.bulkPut(items);
     if (chapters.length) {
       // 分割ファイルを別々に読み込んでも、章の要点が消えないようにまとめる

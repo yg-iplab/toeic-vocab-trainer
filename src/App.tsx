@@ -3,10 +3,10 @@ import { useEffect, useState } from "react";
 import { db } from "./data/db";
 import { buildExamSet, examLimitMs, newExamId, type MockSet } from "./data/exam";
 import { ensurePersisted, isStandalone } from "./data/persist";
-import { pickActiveRound, pickNextRoundNo, roundDeck, startMissedRound, startRound } from "./data/rounds";
+import { pickActiveRound, pickNextRoundNo, roundDeck, roundLane, startMissedRound, startRound } from "./data/rounds";
 import { logsOfDeck, newIntroducedOn, recentMissIds, roundStats } from "./data/stats";
 import { localDay } from "./lib/date";
-import { buildDailySet, buildExtraSet, buildRoundSet, poolOf, type RoundScope } from "./srs/session";
+import { buildDailySet, buildExtraSet, buildRoundSet, isSuppScope, poolOf, type RoundScope } from "./srs/session";
 import type { Round } from "./types";
 import { DbErrorScreen } from "./ui/DbErrorScreen";
 import { Detail } from "./ui/Detail";
@@ -46,6 +46,9 @@ export default function App() {
   const deck = store.settings.deck;
   const activeRound = pickActiveRound(store.rounds, deck);
   const nextNo = pickNextRoundNo(store.rounds, deck);
+  // v0.14〜 単語の Supplement・Column の周回は本編と別の枠（始めても本編の周回は閉じない）
+  const suppRound = deck === "kinfre" ? pickActiveRound(store.rounds, deck, "supp") : undefined;
+  const suppNextNo = pickNextRoundNo(store.rounds, "kinfre", "supp");
 
   const begin = (session: Session) => {
     if (session.questions.length === 0) {
@@ -106,12 +109,14 @@ export default function App() {
   const continueRound = async (r: Round) => {
     const fresh = (await db.rounds.get(r.rid!)) ?? r;
     const rDeck = roundDeck(fresh);
-    const questions = buildRoundSet(fresh, store.itemsById, poolOf(store.items, store.settings, rDeck), store.settings, Math.random);
+    // Supplement・Column の周回は、設定（今日の学習に入れるか）に関係なく、誤答も Supplement から選べるように
+    const poolSettings = roundLane(fresh) === "supp" ? { ...store.settings, includeSupplement: true } : store.settings;
+    const questions = buildRoundSet(fresh, store.itemsById, poolOf(store.items, poolSettings, rDeck), store.settings, Math.random);
     begin({ deck: rDeck, mode: "round", label: fresh.label, questions, rid: fresh.rid, roundNo: fresh.no });
   };
 
   const newRound = async (scope: RoundScope, label: string, order: Round["order"]) => {
-    const r = await startRound(store.items, scope, label, order, Math.random, Date.now(), deck);
+    const r = await startRound(store.items, scope, label, order, Math.random, Date.now(), deck, isSuppScope(scope) ? "supp" : "main");
     await store.reload();
     await continueRound(r);
   };
@@ -140,6 +145,7 @@ export default function App() {
         <Home
           store={store}
           activeRound={activeRound}
+          suppRound={suppRound}
           standalone={standalone}
           onDaily={startDaily}
           onExtra={startExtra}
@@ -166,7 +172,17 @@ export default function App() {
       body = <TipsList store={store} onBack={() => setScreen({ name: "home" })} />;
       break;
     case "roundSetup":
-      body = <RoundSetup store={store} activeRound={activeRound} nextNo={nextNo} onStart={newRound} onBack={() => setScreen({ name: "home" })} />;
+      body = (
+        <RoundSetup
+          store={store}
+          activeRound={activeRound}
+          nextNo={nextNo}
+          suppRound={suppRound}
+          suppNextNo={suppNextNo}
+          onStart={newRound}
+          onBack={() => setScreen({ name: "home" })}
+        />
+      );
       break;
     case "study":
       body = <Study key={studyKey} store={store} session={screen.session} onFinish={(res) => finish(screen.session, res)} />;

@@ -22,8 +22,8 @@ type ItemBase = {
 /** 単語の1語 */
 export type KinfreItem = ItemBase & {
   deck: "kinfre";
-  // id: "kinfre-0032" / "kinfre-s01-0021"
-  part: "main" | string; // 本編は "main"、Supplement は "s01" など
+  // id: "kinfre-0032" / "kinfre-s01-0021" / "kinfre-c02-0001"（v0.14〜 Column 2）
+  part: "main" | string; // 本編は "main"、Supplement は "s01" など、Column は "c02"
   track?: number;
   word: string;
   pos: string[];
@@ -34,6 +34,11 @@ export type KinfreItem = ItemBase & {
   notes_right?: string;
   example_fixed?: string; // 抜けていた語を補った例文の印（章ファイルの「例文補完」。補い方の説明）
   appear_parts?: string[];
+  appear_text?: string; // v0.14〜 「出るパート」の書き方そのまま（例 "3・4・7"、意味が2つなら "7／3・4"）。表示用
+  no_label?: string; // v0.14〜 本の番号の見せ方（章ファイルの「本の番号」。例 "S1 選択肢-1"、"S6-001-2"）。無ければ番号から作る
+  prompt_en?: string; // v0.14〜 問題に見出し語と一緒に出すフレーズ（章ファイルの「出題句」。多義語は意味ごとに1問なので、どの意味かをこれで示す）
+  example_en2?: string; // v0.14〜 2つ目の例文（意味が2つあり、本に例文が2つある語）
+  example_ja2?: string;
   mnemonic_src?: string; // 章ファイルに既に書かれていた覚え方
   wrong_note_src?: string; // 章ファイルに既に書かれていたミス
   dataVersion?: string; // v0.13〜 章ファイルの頭の「- 版: 20261202」（古い章ファイルには無い）
@@ -168,6 +173,7 @@ export type UserNote = {
 export type Round = {
   rid?: number;
   deck: Deck; // 版1の記録には無い（読み込むときに kinfre を入れる）
+  lane?: "supp"; // v0.14〜 単語の Supplement・Column の周回。本編の周回（lane なし）とは別に進む（始めても本編の周回を閉じない）
   no: number; // 何周目か（教材ごと）
   label: string;
   itemIds: string[];
@@ -186,7 +192,7 @@ export type Settings = {
   newPerDay: number;
   newStartNo: number; // 今日の学習の新しい語を、この番号から出す（最後まで行ったら最初へ）。v0.8〜
   format: KinfreFormat;
-  includeSupplement: boolean;
+  includeSupplement: boolean; // 今日の学習に Supplement・Column 2 も入れる
   kinfreAlwaysExplain: boolean; // 4択の回答後、迷わず正解でも訳・例文・右欄の補足を開いたままにする（自動で次へは進まない）
   kinfreFirstEasy: boolean; // はじめての語を4択で迷わず速く正解したら「簡単」（次は1週間ほど先）。v0.8〜
   // 文法（Part 5）

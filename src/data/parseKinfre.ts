@@ -22,6 +22,10 @@ const FIELD_KEYS: Record<string, keyof RawEntry> = {
   右欄補足: "notes_right",
   例文補完: "example_fixed",
   出るパート: "appear_parts",
+  本の番号: "no_label",
+  出題句: "prompt_en",
+  例文EN2: "example_en2",
+  例文JA2: "example_ja2",
   覚え方: "mnemonic",
   ミス: "wrong_note",
   品質: "quality",
@@ -39,6 +43,10 @@ type RawEntry = {
   notes_right?: string;
   example_fixed?: string;
   appear_parts?: string;
+  no_label?: string;
+  prompt_en?: string;
+  example_en2?: string;
+  example_ja2?: string;
   mnemonic?: string;
   wrong_note?: string;
   quality?: string;
@@ -55,20 +63,26 @@ function clean(v: string | undefined): string | undefined {
   return EMPTY_VALUES.has(t) ? undefined : t;
 }
 
-/** "kinfre-0032" → 本編32 / "kinfre-s01-0021" → Supplement 1 の 21 */
+/** "kinfre-0032" → 本編32 / "kinfre-s01-0021" → Supplement 1 の 21 / "kinfre-c02-0005" → Column 2 の 5（v0.14〜） */
 export function parseId(id: string): { part: string; no: number } | null {
   const main = /^kinfre-(\d{4})$/.exec(id);
   if (main) return { part: "main", no: Number(main[1]) };
-  const sup = /^kinfre-(s\d{2})-(\d{4})$/.exec(id);
+  const sup = /^kinfre-([sc]\d{2})-(\d{4})$/.exec(id);
   if (sup) return { part: sup[1], no: Number(sup[2]) };
   return null;
 }
 
-/** 並び順: 本編 1–1000 のあとに Supplement */
+/** 並び順: 本編 1–1000 のあとに Supplement。Column は本と同じく、同じ番号の Supplement のあと（Column 2 は Supplement 2 と 3 のあいだ） */
 export function orderOf(part: string, no: number): number {
   if (part === "main") return no;
   const s = Number(part.slice(1));
-  return 10000 * s + no;
+  return 10000 * s + (part.startsWith("c") ? 5000 : 0) + no;
+}
+
+/** Supplement・Column の名前（"s01" → "Supplement 1"、"c02" → "Column 2"） */
+export function partName(part: string): string {
+  if (part === "main") return "本編";
+  return `${part.startsWith("c") ? "Column" : "Supplement"} ${Number(part.slice(1))}`;
 }
 
 function splitPos(v: string | undefined): string[] {
@@ -110,7 +124,12 @@ function toItem(raw: RawEntry): KinfreItem | string {
     example_en_blank: clean(raw.example_en_blank),
     notes_right: clean(raw.notes_right),
     example_fixed: clean(raw.example_fixed),
-    appear_parts: clean(raw.appear_parts)?.split(/[・,、\s]+/).filter(Boolean),
+    appear_parts: clean(raw.appear_parts)?.split(/[・,、／/\s]+/).filter(Boolean),
+    appear_text: clean(raw.appear_parts),
+    no_label: clean(raw.no_label),
+    prompt_en: clean(raw.prompt_en),
+    example_en2: clean(raw.example_en2),
+    example_ja2: clean(raw.example_ja2),
     quality: clean(raw.quality),
     mnemonic_src: clean(raw.mnemonic),
     wrong_note_src: clean(raw.wrong_note),

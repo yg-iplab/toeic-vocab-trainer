@@ -76,6 +76,31 @@ export function deckProgress(items: Item[], cards: Map<string, CardState>, logs:
   return { ...all, bands: sorted };
 }
 
+/**
+ * v0.14〜 単語の Supplement・Column の進み具合（本編の％には入れない）。まとまりは Supplement・Column ごと（本の順）
+ */
+export function suppProgress(items: Item[], cards: Map<string, CardState>, logs: ReviewLog[]): DeckProgress {
+  const target = items.filter((i) => i.deck === "kinfre" && i.part !== "main");
+  const last = lastAnswerById(logs);
+  const all = emptyBand("all", "Supplement・Column");
+  const bands = new Map<string, Band & { first: number }>();
+  for (const i of target) {
+    if (i.deck !== "kinfre") continue;
+    const b = bands.get(i.part) ?? { ...emptyBand(i.part, i.section.split(" / ")[0] || i.part), first: i.order };
+    b.first = Math.min(b.first, i.order);
+    const c = cards.get(i.id);
+    for (const x of [b, all]) {
+      x.total++;
+      if (c !== undefined && c.status !== "new") x.solved++;
+      if (c?.status === "known") x.known++;
+      if (last.get(i.id)?.correct === true) x.correct++;
+    }
+    bands.set(i.part, b);
+  }
+  const sorted = [...bands.values()].sort((a, b) => a.first - b.first).map(({ first: _f, ...b }) => b);
+  return { ...all, bands: sorted };
+}
+
 export function pct(n: number, total: number): number {
   return total > 0 ? Math.round((n / total) * 100) : 0;
 }

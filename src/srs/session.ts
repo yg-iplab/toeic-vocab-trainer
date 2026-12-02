@@ -53,7 +53,8 @@ const hasSlash = (ja: string) => /[／/]/.test(ja);
  * 訳の「／」の有無は正解とそろえる（品詞の次に優先。形だけで正解が分からないように）
  */
 export function pickDistractors(item: KinfreItem, pool: Item[], rng: Rng, n = 3): KinfreItem[] {
-  const ok = pool.filter(
+  const word = item.word.trim().toLowerCase();
+  const all = pool.filter(
     (o): o is KinfreItem =>
       o.deck === "kinfre" &&
       o.id !== item.id &&
@@ -62,13 +63,29 @@ export function pickDistractors(item: KinfreItem, pool: Item[], rng: Rng, n = 3)
       !item.ja.includes(o.ja) &&
       !meaningsOverlap(o.ja, item.ja),
   );
+  // v0.14〜 同じ見出し語の語は誤答にしない（同じ語の別の正しい意味を選んで×にならないように）。
+  // ただし多義語（Supplement 6）の問題は、フレーズで意味を示すので、同じ Supplement の中のほかの意味だけ「よく知っている意味」のひっかけにする
+  // （本編の同じ語の訳は、いまの意味と同じことを別の言い方で書いていることがあるので使わない）
+  const isSame = (o: KinfreItem) => o.word.trim().toLowerCase() === word;
+  const sameWord = all.filter((o) => isSame(o) && o.part === item.part);
+  const ok = all.filter((o) => !isSame(o));
   const pos0 = item.pos[0];
   const samePos = ok.filter((o) => pos0 && o.pos[0] === pos0);
-  const sameLevel = samePos.filter((o) => o.section === item.section);
+  const sameLevel = ok.filter((o) => o.section === item.section && (!pos0 || o.pos[0] === pos0));
+  // v0.14〜 Supplement・Column は、同じ Supplement の語を本編より先に（「部署名」の誤答が本編の語にならないように）
+  const samePart = ok.filter((o) => o.part === item.part);
+  const samePartPos = samePart.filter((o) => pos0 && o.pos[0] === pos0);
   const shape = hasSlash(item.ja);
   const sameShape = (list: KinfreItem[]) => list.filter((o) => hasSlash(o.ja) === shape);
   const picked: KinfreItem[] = [];
-  for (const group of [sameShape(sameLevel), sameShape(samePos), sameLevel, samePos, sameShape(ok), ok]) {
+  // 多義語の問題：同じ語のほかの意味を2つまで（「よく知っている意味」のひっかけ）
+  if (item.prompt_en) {
+    for (const o of shuffle(sameWord, rng)) {
+      if (picked.length >= Math.min(2, n)) break;
+      if (!picked.some((p) => p.ja === o.ja)) picked.push(o);
+    }
+  }
+  for (const group of [sameShape(sameLevel), sameShape(samePartPos), sameLevel, samePartPos, samePart, samePos, sameShape(ok), ok]) {
     for (const o of shuffle(group, rng)) {
       if (picked.length >= n) break;
       if (!picked.some((p) => p.ja === o.ja)) picked.push(o);
@@ -304,10 +321,17 @@ export type RoundScope =
   | { kind: "track"; track: number } // 単語：track 別
   | { kind: "range"; from: number; to: number } // 番号で指定
   | { kind: "ids"; ids: string[] }
+  | { kind: "part"; part: string } // 単語：Supplement・Column 1つ（"s01"〜、"c02"）。v0.14〜
+  | { kind: "supp" } // 単語：Supplement・Column すべて。v0.14〜
   | { kind: "chapters" } // 文法：章（模試以外）すべて
   | { kind: "mocks" } // 文法：模試セットすべて
   | { kind: "chapter"; chapter: string } // 文法：1つの章・模試セット
   | { kind: "block"; chapter: string; block: string }; // 文法：章の中のブロック
+
+/** Supplement・Column の周回の範囲か（本編の周回とは別の枠で進める） */
+export function isSuppScope(scope: RoundScope): boolean {
+  return scope.kind === "part" || scope.kind === "supp";
+}
 
 /** 文法の章キーが模試セットか */
 export function isMockChapter(key: string): boolean {
@@ -337,6 +361,12 @@ export function roundItemIds(items: Item[], scope: RoundScope, order: Round["ord
       picked = sorted.filter((i) => want.has(i.id));
       break;
     }
+    case "part":
+      picked = sorted.filter((i) => i.deck === "kinfre" && i.part === scope.part);
+      break;
+    case "supp":
+      picked = sorted.filter((i) => i.deck === "kinfre" && i.part !== "main");
+      break;
     case "chapters":
       picked = sorted.filter((i) => i.deck === "deru1000" && !isMockChapter(i.chapter));
       break;

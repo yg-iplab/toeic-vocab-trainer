@@ -60,7 +60,30 @@ export function WordHead({ item }: { item: KinfreItem }) {
       <div className="word" lang="en">
         {item.word}
       </div>
+      {/* v0.14〜 多義語（Supplement 6）は意味ごとに1問。どの意味かを、本のフレーズ・例文で示す */}
+      {item.prompt_en && (
+        <p className="word-prompt" lang="en">
+          <Highlighted text={item.prompt_en} word={item.word} />
+        </p>
+      )}
     </div>
+  );
+}
+
+/** 文の中の見出し語を太字にして出す */
+function Highlighted({ text, word }: { text: string; word: string }) {
+  return (
+    <>
+      {highlightParts(text, word).map((part, i) =>
+        part.hit ? (
+          <b key={i} className="hl">
+            {part.text}
+          </b>
+        ) : (
+          <span key={i}>{part.text}</span>
+        ),
+      )}
+    </>
   );
 }
 
@@ -217,6 +240,16 @@ export function ItemInfo({
           {item.example_ja && <p className="example-ja">{joinJaSpaces(item.example_ja)}</p>}
         </div>
       )}
+      {/* v0.14〜 意味が2つあり、本に例文が2つある語の2つ目 */}
+      {item.example_en2 && (
+        <div className="example">
+          <p lang="en" className="example-en">
+            <Highlighted text={item.example_en2} word={item.word} />
+          </p>
+          {item.example_ja2 && <p className="example-ja">{item.example_ja2}</p>}
+        </div>
+      )}
+      {item.appear_text && <p className="appear">出るパート：{item.appear_text}</p>}
       {item.notes_right && (
         <details className="notes" open>
           <summary>右欄の補足（教材）</summary>

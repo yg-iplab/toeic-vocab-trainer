@@ -15,7 +15,7 @@ import {
   type SaveVia,
 } from "../data/backup";
 import { audioSummary, deleteAudio, formatBytes, importAudioFiles, NEED_INDEX_MESSAGE, type AudioSummary } from "../data/audio";
-import { KINFRE_DATA_VERSION, latestKinfreVersion, staleKinfreCount, versionLabel } from "../data/dataVersion";
+import { KINFRE_DATA_VERSION, latestKinfreVersion, staleKinfreCount, staleSuppCount, SUPP_DATA_VERSION, versionLabel } from "../data/dataVersion";
 import { db, saveSettings, upsertItems, upsertTips } from "../data/db";
 import { applyMerge, backupRecords, localRecords, mergeRecords } from "../data/merge";
 import { mergeChapters } from "../data/parseDeru";
@@ -240,7 +240,17 @@ export function Settings({ store }: { store: Store }) {
       const ver = latestKinfreVersion(words);
       const old = staleKinfreCount(words);
       const verNote = !main ? "" : old ? `うち${old}語は古い版の章ファイルです（新しい版：${versionLabel(KINFRE_DATA_VERSION)}）。` : ver ? `章ファイルの版：${versionLabel(ver)}。` : "";
-      parts.push(`${words.length}語を読み込みました（本編 ${main}・Supplement ${words.length - main}）。${verNote}`);
+      // v0.14〜 Supplement・Column の版（写真から作り直す前のファイルなら知らせる）
+      const suppOld = staleSuppCount(words);
+      const supp = words.length - main;
+      const suppNote = suppOld
+        ? `Supplement のうち${suppOld}語は古い版の章ファイルです（新しい版：${versionLabel(SUPP_DATA_VERSION)}）。`
+        : supp
+          ? `Supplement・Column の版：${versionLabel(SUPP_DATA_VERSION)}。`
+          : "";
+      // 読み込んだものだけを内訳に出す（「本編 0」と出さない）
+      const breakdown = [main ? `本編 ${main}` : "", supp ? `Supplement と Column ${supp}` : ""].filter(Boolean).join("・");
+      parts.push(`${words.length}語を読み込みました（${breakdown}）。${verNote}${suppNote}`);
     }
     if (grammar.length) parts.push(`文法 ${grammar.length}問を読み込みました（章・模試セット ${chapters.length}）。`);
     if (tips.size) {
@@ -455,7 +465,7 @@ export function Settings({ store }: { store: Store }) {
       <section className="card">
         <h2>教材データ</h2>
         <p>
-          単語 {words.length}語（本編 {main}・Supplement {words.length - main}）／文法 {grammar}問／解き方 {tipsCount}本
+          単語 {words.length}語（本編 {main}・Supplement と Column {words.length - main}）／文法 {grammar}問／解き方 {tipsCount}本
         </p>
         <p className="sub">
           Drive の <code>kinfre/chapters/</code>（単語）、<code>deru1000/chapters/</code>（文法）、<code>deru1000/tips/</code>（文法の解き方 00〜07）の .md ファイルをまとめて選びます。一度に選んでもかまいません（iPhone は「ファイル」→ Google ドライブ）。読み込み直しても学習記録は消えません。
@@ -551,8 +561,9 @@ export function Settings({ store }: { store: Store }) {
         </label>
         <label className="check">
           <input type="checkbox" checked={s.includeSupplement} onChange={(e) => update({ includeSupplement: e.target.checked })} />
-          今日の学習に Supplement も入れる
+          今日の学習に Supplement・Column 2 も入れる
         </label>
+        <p className="sub">入れなくても、ホームの「周回を始める」で Supplement・Column ごとに回せます（本編の周回とは別に進みます）。</p>
         <label className="check">
           <input type="checkbox" checked={s.autoPlayWord} onChange={(e) => update({ autoPlayWord: e.target.checked })} />
           問題を出したときに、単語を読み上げる（公式音声があれば公式、無ければ合成音声）
@@ -632,7 +643,7 @@ export function Settings({ store }: { store: Store }) {
         />
         <p className="sub">🔊 のボタンは、公式音声を読み込んだ語・問題では公式音声（「公式」）、それ以外は端末の読み上げ機能（「合成」）で鳴ります。速さは公式と合成で別々に決められます。iPhone で鳴らないときは、マナーモード（消音）を切ってください。</p>
       </section>
-      <p className="footer-note">TOEIC単語・文法トレーナー v0.13（個人用の非公式ツール）・教材データはこの端末の中だけにあります</p>
+      <p className="footer-note">TOEIC単語・文法トレーナー v0.14（個人用の非公式ツール）・教材データはこの端末の中だけにあります</p>
     </div>
   );
 }

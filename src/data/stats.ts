@@ -104,7 +104,7 @@ export function groupOf(i: Item, chapters: Map<string, ChapterInfo>): { key: str
   if (i.deck === "deru1000") return { key: i.chapter, label: chapters.get(i.chapter)?.label ?? i.chapter };
   return i.part === "main"
     ? { key: `t${String(i.track ?? 0).padStart(2, "0")}`, label: `track ${i.track ?? "?"}（${i.section}）` }
-    : { key: i.part, label: i.section || i.part };
+    : { key: i.part, label: i.section.split(" / ")[0] || i.part }; // v0.14〜 Supplement の中の区切り（「部署名」など）はまとめる
 }
 
 /** まとまりの順（文法は章 → 模試セット、単語は教材の順） */
@@ -192,9 +192,10 @@ export function missedItems<T extends Item>(items: T[], cards: Map<string, CardS
     );
 }
 
-/** 表示用の番号（単語の本編は 032、Supplement は S1-021、文法は 0042） */
+/** 表示用の番号（単語の本編は 032、Supplement は S1-021、Column は C2-005、文法は 0042）。章ファイルに「本の番号」があればそれ（v0.14〜） */
 export function noLabel(item: Item): string {
   if (item.deck === "deru1000") return String(item.no).padStart(4, "0");
   if (item.part === "main") return String(item.no).padStart(item.no >= 1000 ? 4 : 3, "0");
-  return `S${Number(item.part.slice(1))}-${String(item.no).padStart(3, "0")}`;
+  if (item.no_label) return item.no_label;
+  return `${item.part[0].toUpperCase()}${Number(item.part.slice(1))}-${String(item.no).padStart(3, "0")}`;
 }

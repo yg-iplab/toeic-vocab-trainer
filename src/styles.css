@@ -321,6 +321,19 @@ h2 {
   color: var(--ok);
 }
 
+/* v0.14〜 進み具合の Supplement・Column の表の見出し */
+.supp-head {
+  margin: 12px 0 4px;
+  font-size: 0.95rem;
+}
+
+/* v0.14〜 Supplement・Column の周回（本編の周回の下） */
+.supp-round {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
 .round-label {
   font-weight: 700;
 }
@@ -381,6 +394,13 @@ h2 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0; /* v0.14〜 長い周回の名前（Supplement の題）でも、やめるボタンと何問目を折り返さない */
+}
+
+.study-top > .icon-btn,
+.study-count {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .study-count {
@@ -420,6 +440,26 @@ h2 {
   letter-spacing: 0.01em;
   word-break: break-word;
   line-height: 1.3;
+}
+
+/* v0.14〜 多義語の問題：どの意味かを示すフレーズ */
+.word-prompt {
+  margin: 6px 0 0;
+  font-family: ui-serif, Georgia, serif;
+  font-size: 1.15rem;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.word-prompt .hl {
+  color: var(--accent);
+}
+
+/* v0.14〜 Supplement 1 の「出るパート」 */
+.appear {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 
 .choices {
@@ -1347,6 +1387,11 @@ code {
 .band-table thead th {
   color: var(--muted);
   font-weight: 600;
+  white-space: nowrap; /* v0.14〜 範囲の名前が長くても「解いた」「定着」を折り返さない */
+}
+
+.band-table td {
+  white-space: nowrap;
 }
 
 .band-table th[scope="row"] .sub {
