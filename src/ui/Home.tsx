@@ -1,5 +1,6 @@
 // ホーム画面（上で「単語」「文法」を切り替える。記録は1つのまま）
 import { useState } from "react";
+import { KINFRE_DATA_VERSION, staleKinfreCount, versionLabel } from "../data/dataVersion";
 import { saveSettings } from "../data/db";
 import { formatDuration, studyTimeSummary } from "../data/pace";
 import { dayStats, logsOfDeck, newIntroducedOn, unit } from "../data/stats";
@@ -71,6 +72,7 @@ export function Home({
   const studyToday = studyTimeSummary(store.logs, now).today; // 単語と文法の合計（v0.11〜）
   const missedEver = pool.filter((i) => (store.cards.get(i.id)?.miss_count ?? 0) > 0).length;
   const hasItems = store.items.some((i) => i.deck === deck);
+  const staleWords = deck === "kinfre" ? staleKinfreCount(store.items) : 0; // v0.13〜 古い版の章ファイルから読み込んだ語
 
   const daysSinceBackup = store.lastBackupAt ? Math.floor((now - store.lastBackupAt) / 86400000) : null;
   const needBackup = store.logs.length > 0 && (daysSinceBackup === null || daysSinceBackup >= BACKUP_REMIND_DAYS);
@@ -125,6 +127,18 @@ export function Home({
       {backupDone && (
         <section className="card notice" role="status">
           <p>{backupDone}</p>
+        </section>
+      )}
+
+      {staleWords > 0 && (
+        <section className="card warn stale-data">
+          <p>
+            <b>単語の教材データが古い版です（{staleWords}語）。</b>
+            訳・例文・右欄の補足・品詞を直した章ファイル（{versionLabel(KINFRE_DATA_VERSION)} 版）があります。設定 →「教材データを読み込む」で Drive の <code>kinfre/chapters</code> の .md（本編10本）を選び直してください。学習の記録はそのままです。
+          </p>
+          <button className="btn small" onClick={onGoSettings}>
+            設定を開く
+          </button>
         </section>
       )}
 

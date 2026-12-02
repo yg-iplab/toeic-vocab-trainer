@@ -40,7 +40,9 @@ function wordsMd(): string {
 // rate はブラウザの中で 32bit の小数になる（0.9 → 0.8999…）ので、小数2桁にそろえて比べる
 const spoken = (page: Page) =>
   page.evaluate(() =>
-    (window as unknown as { __spoken: { text: string; lang: string; rate: number }[] }).__spoken.map((x) => ({ ...x, rate: Math.round(x.rate * 100) / 100 })),
+    (window as unknown as { __spoken: { text: string; lang: string; rate: number }[] }).__spoken
+      .filter((x) => x.text) // v0.13〜 最初のタップで読み上げを使える状態にする空の読み上げは数えない
+      .map((x) => ({ ...x, rate: Math.round(x.rate * 100) / 100 })),
   );
 
 test("文法の解説を毎回開く（設定で切り替え）・発音ボタンで正解の文と単語を読む", async ({ page }) => {
@@ -107,7 +109,10 @@ test("文法の解説を毎回開く（設定で切り替え）・発音ボタ�
   await page.getByRole("button", { name: "単語", exact: true }).click();
   await page.getByRole("button", { name: "周回を始める" }).click();
   await page.getByRole("button", { name: /1周目を始める（8語）/ }).click();
+  // v0.13〜 問題を出したときに単語、答えを出したときに例文を自動で読む（合成音声）
+  await expect.poll(async () => (await spoken(page)).at(-1)?.text).toBe("word1");
   await page.locator(".choice").filter({ hasNotText: /^意味1$/ }).first().click();
+  await expect.poll(async () => (await spoken(page)).at(-1)?.text).toBe("The fictional word1 example.");
   await page.getByRole("button", { name: "🔊 単語" }).click();
   await page.getByRole("button", { name: "🔊 例文" }).click();
   expect((await spoken(page)).slice(-2).map((x) => x.text)).toEqual(["word1", "The fictional word1 example."]);

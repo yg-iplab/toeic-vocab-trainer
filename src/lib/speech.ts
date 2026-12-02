@@ -1,7 +1,7 @@
 // 発音の確認：端末の読み上げ機能（Web Speech API の合成音声）で英文を読む
 // 公式の音声ではない。端末に入っている英語の声を使うので、電波が無くても動く（iPhone は Siri の声）
 // 公式音声（audioPlayer）と同時には鳴らさない
-import { stopClip } from "./audioPlayer";
+import { primeAudio, stopClip } from "./audioPlayer";
 
 export function canSpeak(): boolean {
   return typeof window !== "undefined" && "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
@@ -67,4 +67,23 @@ export function stopSpeaking() {
 /** 文法の問題文の空所（-------）に正解を入れた文 */
 export function filledSentence(stem: string, answer: string): string {
   return stem.replace(/-{3,}/, answer).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * iPhone は、画面を押した処理の中で一度も鳴らしていないと、自動の再生・読み上げを止める（v0.13〜）
+ * 最初に画面を押したとき（タップ・キー）に、音声の要素と読み上げを1回ずつ無音で動かしておく
+ */
+export function unlockAudioOnFirstTap() {
+  if (typeof document === "undefined") return;
+  const events = ["touchend", "click", "keydown"] as const;
+  const once = () => {
+    events.forEach((t) => document.removeEventListener(t, once, true));
+    primeAudio();
+    if (canSpeak()) {
+      const u = new SpeechSynthesisUtterance("");
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+    }
+  };
+  events.forEach((t) => document.addEventListener(t, once, true));
 }

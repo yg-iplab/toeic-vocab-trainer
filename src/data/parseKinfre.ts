@@ -123,12 +123,13 @@ export function parseKinfreMarkdown(text: string): ParseResult<KinfreItem> {
   const skipped: string[] = [];
   let cur: RawEntry | null = null;
   let lastKey: keyof RawEntry | null = null;
+  let dataVersion: string | undefined; // v0.13〜 ファイルの頭（最初の ## より前）の「- 版: 20261202」
 
   const flush = () => {
     if (!cur) return;
     const r = toItem(cur);
     if (typeof r === "string") skipped.push(r);
-    else items.push(r);
+    else items.push(dataVersion ? { ...r, dataVersion } : r);
     cur = null;
     lastKey = null;
   };
@@ -141,7 +142,11 @@ export function parseKinfreMarkdown(text: string): ParseResult<KinfreItem> {
       cur = { heading: head[1].trim() };
       continue;
     }
-    if (!cur) continue;
+    if (!cur) {
+      const ver = /^-\s*版\s*[:：]\s*(\d{8})/.exec(line);
+      if (ver) dataVersion = ver[1];
+      continue;
+    }
     const field = /^-\s*([^:：]+?)\s*[:：]\s?(.*)$/.exec(line);
     if (field && FIELD_KEYS[field[1]]) {
       lastKey = FIELD_KEYS[field[1]];

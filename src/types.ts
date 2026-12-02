@@ -36,6 +36,7 @@ export type KinfreItem = ItemBase & {
   appear_parts?: string[];
   mnemonic_src?: string; // 章ファイルに既に書かれていた覚え方
   wrong_note_src?: string; // 章ファイルに既に書かれていたミス
+  dataVersion?: string; // v0.13〜 章ファイルの頭の「- 版: 20261202」（古い章ファイルには無い）
 };
 
 /** 文法（Part 5）の1問。選択肢は本のまま（アプリで作らない） */
@@ -200,7 +201,8 @@ export type Settings = {
   autoNext: boolean;
   speechRate: number; // 合成音声（端末の読み上げ）の速さ（1 がふつう）
   officialRate: number; // 公式音声の速さ（v0.8〜。既定 1＝本番と同じ）
-  autoPlayWord: boolean; // 単語の回答後、見出し語の公式音声を自動で鳴らす（v0.8〜）
+  autoPlayWord: boolean; // 単語の問題を出したときに、単語を読み上げる（v0.8〜 回答の直後 → v0.13〜 問題を出したとき。公式音声が無ければ合成）
+  autoPlayExample: boolean; // 単語の答えを出したときに、例文を読み上げる（v0.13〜。公式音声が無ければ合成）
   // バックアップの保存先。アプリからは保存先を選べない（共有の画面で選ぶ）ので、書き出すたびにこの場所を案内する
   backupPlace: string;
 };
@@ -246,6 +248,7 @@ export const DEFAULT_SETTINGS: Settings = {
   speechRate: 0.9,
   officialRate: 1,
   autoPlayWord: true,
+  autoPlayExample: true,
   backupPlace: DEFAULT_BACKUP_PLACE,
 };
 

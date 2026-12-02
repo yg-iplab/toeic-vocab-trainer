@@ -22,9 +22,14 @@ function grammarMd(): string {
   return lines.join("\n");
 }
 
-const played = (page: Page) => page.evaluate(() => (window as unknown as { __played: string[] }).__played);
-const rates = (page: Page) => page.evaluate(() => (window as unknown as { __rates: number[] }).__rates);
-const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);
+// v0.13〜 最初のタップで音声を使える状態にする空の再生・読み上げ（src・文が空）は数えない
+const played = (page: Page) => page.evaluate(() => (window as unknown as { __played: string[] }).__played.filter(Boolean));
+const rates = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __played: string[]; __rates: number[] };
+    return w.__rates.filter((_, i) => w.__played[i]);
+  });
+const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken.filter(Boolean));
 
 test("公式音声：読み込み → 🔊 が公式（決まった秒）／無い所は合成 → 開き直しても残る → 消せる", async ({ page }) => {
   await page.addInitScript(() => {
@@ -76,34 +81,43 @@ test("公式音声：読み込み → 🔊 が公式（決まった秒）／無�
   await page.getByRole("button", { name: "ホーム", exact: true }).click();
   await page.getByRole("button", { name: "周回を始める" }).click();
   await page.getByRole("button", { name: /1周目を始める（4語）/ }).click();
-  await page.locator(".choice", { hasText: /^架空の意味1$/ }).click();
-  // v0.8〜 回答の直後に、見出し語の公式音声を自動で鳴らす（速さは公式の既定 100%）
+  // v0.13〜 問題を出したときに単語を読み上げる（公式音声のある語は公式で、その秒だけ。速さは公式の既定 100%）
   await expect.poll(() => played(page)).toHaveLength(1);
   expect((await played(page))[0]).toMatch(/^blob:.+#t=0\.40,1\.00$/);
-  expect((await rates(page))[0]).toBe(1);
+  expect(await spoken(page)).toEqual([]);
+  // 答えを出したときに例文を読み上げる（4択の回答後の画面で止まる既定の設定）
+  await page.locator(".choice", { hasText: /^架空の意味1$/ }).click();
+  await expect.poll(() => played(page)).toHaveLength(2);
+  expect((await played(page))[1]).toMatch(/^blob:.+#t=1\.40,3\.00$/);
   await page.getByRole("button", { name: "🔊 例文（公式）" }).click();
   await page.getByRole("button", { name: "🔊 単語（公式）" }).click();
   const srcs = await played(page);
-  expect(srcs).toHaveLength(3);
-  expect(srcs[1]).toMatch(/^blob:.+#t=1\.40,3\.00$/);
-  expect(srcs[2]).toMatch(/^blob:.+#t=0\.40,1\.00$/);
+  expect(srcs).toHaveLength(4);
+  expect(srcs[2]).toMatch(/^blob:.+#t=1\.40,3\.00$/);
+  expect(srcs[3]).toMatch(/^blob:.+#t=0\.40,1\.00$/);
   // 合成音声の速さ（既定 90%）は公式音声にかからない
-  expect(await rates(page)).toEqual([1, 1, 1]);
+  expect(await rates(page)).toEqual([1, 1, 1, 1]);
   await page.screenshot({ path: "test-results/audio_02_word_official.png", fullPage: true });
   await page.getByRole("button", { name: "次へ" }).click();
+  // 公式音声の無い語は、問題を出したときに単語を・答えを出したときに例文を、合成音声で読む
+  await expect.poll(() => spoken(page)).toEqual(["fictword2"]);
   await page.locator(".choice", { hasText: /^架空の意味2$/ }).click();
+  await expect.poll(() => spoken(page)).toEqual(["fictword2", "The fictword2 is here."]);
   await expect(page.getByRole("button", { name: "🔊 例文（合成）" })).toBeVisible();
   await page.getByRole("button", { name: "🔊 例文（合成）" }).click();
-  expect(await spoken(page)).toEqual(["The fictword2 is here."]);
-  expect(await played(page)).toHaveLength(3); // 公式音声の無い語は自動では鳴らさない
+  expect(await spoken(page)).toEqual(["fictword2", "The fictword2 is here.", "The fictword2 is here."]);
+  expect(await played(page)).toHaveLength(4);
   await page.getByRole("button", { name: "✕ やめる" }).click();
   await page.getByRole("button", { name: "ホームへ" }).click();
 
-  // 自動で鳴らす設定を切ると、回答しても鳴らない
+  // 読み上げの設定を2つとも切ると、問題を出しても答えても鳴らない
   await page.getByRole("button", { name: "設定", exact: true }).click();
-  const auto = page.getByLabel("回答の直後に、見出し語の公式音声を自動で鳴らす（公式音声を読み込んだ語だけ）");
-  await auto.click(); // 保存してから表示が変わる
-  await expect(auto).not.toBeChecked();
+  for (const label of ["問題を出したときに、単語を読み上げる", "答えを出したときに、例文を読み上げる"]) {
+    const box = page.getByLabel(new RegExp(`^${label}`));
+    await box.click(); // 保存してから表示が変わる
+    await expect(box).not.toBeChecked();
+  }
+  const spokenBefore = (await spoken(page)).length;
   await page.getByRole("button", { name: "ホーム", exact: true }).click();
   await page.getByRole("button", { name: "別の周回を始める" }).click();
   await page.getByLabel("番号で指定").check();
@@ -112,7 +126,8 @@ test("公式音声：読み込み → 🔊 が公式（決まった秒）／無�
   await page.locator(".choice", { hasText: /^架空の意味1$/ }).click();
   await expect(page.getByText("○ 正解")).toBeVisible();
   await page.waitForTimeout(300);
-  expect(await played(page)).toHaveLength(3);
+  expect(await played(page)).toHaveLength(4);
+  expect(await spoken(page)).toHaveLength(spokenBefore);
   await page.getByRole("button", { name: "次へ" }).click();
   await page.getByRole("button", { name: "ホームへ" }).click();
 

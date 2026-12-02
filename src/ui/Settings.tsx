@@ -15,6 +15,7 @@ import {
   type SaveVia,
 } from "../data/backup";
 import { audioSummary, deleteAudio, formatBytes, importAudioFiles, NEED_INDEX_MESSAGE, type AudioSummary } from "../data/audio";
+import { KINFRE_DATA_VERSION, latestKinfreVersion, staleKinfreCount, versionLabel } from "../data/dataVersion";
 import { db, saveSettings, upsertItems, upsertTips } from "../data/db";
 import { applyMerge, backupRecords, localRecords, mergeRecords } from "../data/merge";
 import { mergeChapters } from "../data/parseDeru";
@@ -235,7 +236,11 @@ export function Settings({ store }: { store: Store }) {
     const parts: string[] = [];
     if (words.length) {
       const main = words.filter((i) => i.deck === "kinfre" && i.part === "main").length;
-      parts.push(`${words.length}語を読み込みました（本編 ${main}・Supplement ${words.length - main}）。`);
+      // v0.13〜 章ファイルの版も出す（古い版なら、新しい版があることを添える）
+      const ver = latestKinfreVersion(words);
+      const old = staleKinfreCount(words);
+      const verNote = !main ? "" : old ? `うち${old}語は古い版の章ファイルです（新しい版：${versionLabel(KINFRE_DATA_VERSION)}）。` : ver ? `章ファイルの版：${versionLabel(ver)}。` : "";
+      parts.push(`${words.length}語を読み込みました（本編 ${main}・Supplement ${words.length - main}）。${verNote}`);
     }
     if (grammar.length) parts.push(`文法 ${grammar.length}問を読み込みました（章・模試セット ${chapters.length}）。`);
     if (tips.size) {
@@ -550,7 +555,11 @@ export function Settings({ store }: { store: Store }) {
         </label>
         <label className="check">
           <input type="checkbox" checked={s.autoPlayWord} onChange={(e) => update({ autoPlayWord: e.target.checked })} />
-          回答の直後に、見出し語の公式音声を自動で鳴らす（公式音声を読み込んだ語だけ）
+          問題を出したときに、単語を読み上げる（公式音声があれば公式、無ければ合成音声）
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={s.autoPlayExample} onChange={(e) => update({ autoPlayExample: e.target.checked })} />
+          答えを出したときに、例文を読み上げる（公式音声があれば公式、無ければ合成音声。迷わず正解で自動で次へ進むときは読まない）
         </label>
       </section>
 
@@ -623,7 +632,7 @@ export function Settings({ store }: { store: Store }) {
         />
         <p className="sub">🔊 のボタンは、公式音声を読み込んだ語・問題では公式音声（「公式」）、それ以外は端末の読み上げ機能（「合成」）で鳴ります。速さは公式と合成で別々に決められます。iPhone で鳴らないときは、マナーモード（消音）を切ってください。</p>
       </section>
-      <p className="footer-note">TOEIC単語・文法トレーナー v0.12（個人用の非公式ツール）・教材データはこの端末の中だけにあります</p>
+      <p className="footer-note">TOEIC単語・文法トレーナー v0.13（個人用の非公式ツール）・教材データはこの端末の中だけにあります</p>
     </div>
   );
 }

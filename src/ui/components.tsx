@@ -1,6 +1,7 @@
 // 画面どうしで使い回す部品
 import { useEffect, useState, type ReactNode } from "react";
 import { loadAudioBlob, type ClipRef, type ItemClips } from "../data/audio";
+import { posLabel } from "../data/dataVersion";
 import { noLabel } from "../data/stats";
 import { tipsButtonLabel, type TipsRef } from "../data/tips";
 import { cleanExample, exampleMissesWord, exampleText, fixOcrCase, highlightParts, joinJaSpaces, noteLines, vocabFromExplanation } from "../lib/itemText";
@@ -49,9 +50,10 @@ export function WordHead({ item }: { item: KinfreItem }) {
     <div className="word-head">
       <div className="word-meta">
         <span className="no">{noLabel(item)}</span>
+        {/* v0.13〜 本のアイコンの1字（「前」など）ではなく品詞の名前で出す */}
         {item.pos.map((p) => (
           <span key={p} className="pos">
-            {p}
+            {posLabel(p)}
           </span>
         ))}
       </div>

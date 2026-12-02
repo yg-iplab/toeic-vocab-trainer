@@ -69,6 +69,22 @@ function audioEl(): HTMLAudioElement {
   return el;
 }
 
+/**
+ * iPhone：画面を押した処理の中で一度 play() を呼んだ音声の要素は、そのあと押さずに鳴らせる（v0.13〜）
+ * 問題を出したとき（押した直後ではない）に単語を自動で鳴らすため、最初に画面を押したときに呼ぶ。音は出さない
+ */
+export function primeAudio() {
+  if (typeof Audio === "undefined") return;
+  const a = audioEl();
+  if (active || !a.paused) return;
+  try {
+    void a.play()?.catch(() => {}); // 音声が入っていないので鳴らない（「play」の係がすぐ止める）
+    a.pause();
+  } catch {
+    // 古い端末で play() が投げても、アプリは使える
+  }
+}
+
 /** 再生を止める */
 export function stopClip() {
   clearTimeout(stopTimer);

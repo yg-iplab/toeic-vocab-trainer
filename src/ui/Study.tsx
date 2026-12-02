@@ -5,7 +5,8 @@ import { formatClock } from "../data/exam";
 import { recordAnswer } from "../data/record";
 import { tipsForItem } from "../data/tips";
 import { formatInterval } from "../lib/date";
-import { stopSpeaking } from "../lib/speech";
+import { cleanExample, exampleMissesWord, exampleText, fixOcrCase } from "../lib/itemText";
+import { speak, stopSpeaking } from "../lib/speech";
 import { RATING_LABEL, ratingForChoice } from "../srs/rating";
 import { previewDue } from "../srs/scheduler";
 import { poolOf, requeueIfWrong } from "../srs/session";
@@ -114,11 +115,23 @@ export function Study({
     preloadClip(c.example);
   }, [q?.item.id, store.audioKeys, store.audioSegs]);
 
-  /** 単語の回答の直後に、見出し語の公式音声を鳴らす（設定でオン・公式音声のある語だけ。押した処理の中で呼ぶ） */
-  const autoPlay = () => {
-    if (!q || q.item.deck !== "kinfre" || !settings.autoPlayWord) return;
+  // v0.13〜 単語の読み上げ：問題を出したときに単語、答えを出したときに例文（公式音声があれば公式、無ければ合成音声）
+  // 前の問題の音を止める useEffect（[index]）より後に置く
+  useEffect(() => {
+    if (!q || q.item.deck !== "kinfre" || !settings.autoPlayWord || exam) return;
     const word = clipsFor(q.item, store.audioKeys, store.audioSegs).word;
     if (word) playOfficialNow(word, settings.officialRate);
+    else speak(q.item.word, settings.speechRate);
+  }, [index, q?.item.id]);
+
+  /** 答えを出したときに例文を読み上げる（押した処理の中で呼ぶ。iPhone は押した直後でないと鳴らないことがある） */
+  const sayExample = () => {
+    if (!q || q.item.deck !== "kinfre" || !settings.autoPlayExample) return;
+    const clip = clipsFor(q.item, store.audioKeys, store.audioSegs).example;
+    if (clip) return playOfficialNow(clip, settings.officialRate);
+    // 見出し語が読み取れていない例文（⚠）は、合成音声では穴のまま読んでしまうので読まない
+    const raw = exampleText(q.item);
+    if (raw && !exampleMissesWord(q.item)) speak(fixOcrCase(cleanExample(raw, q.item.word)), settings.speechRate);
   };
 
   // 直前の回答で増えた「もう一度」と結果を取りこぼさないよう、最新の値を受け取れるようにする
@@ -181,12 +194,14 @@ export function Study({
   async function choose(i: number) {
     if (feedback || !q?.choices) return;
     const ms = performance.now() - startedAt;
-    autoPlay(); // 記録の保存（await）より前に鳴らす
     const correct = i === q.answerIndex;
     // はじめて解く単語か（セット内のもう一度ではなく、まだ一度も答えていない）
     const before = cardsSeen.current.get(q.item.id) ?? store.cards.get(q.item.id);
     const firstTime = q.item.deck === "kinfre" && settings.kinfreFirstEasy && !q.retry && (!before || before.fsrs.state === 0);
     const rating = ratingForChoice(correct, ms, unsure, hardMs, firstTime);
+    // 答えの画面で例文を読む。迷わず正解で自動で次へ進むときは、すぐ次の単語に切れるので読まない。記録の保存（await）より前に鳴らす
+    const autoNextSoon = correct && rating >= 3 && settings.autoNext && !alwaysExplain;
+    if (!exam && !autoNextSoon) sayExample();
     const done = await submit(correct, rating, ms, q.choiceIds?.[i]);
     if (!done) return;
     // タイマー模試は正誤を出さずに次へ（答え合わせは最後にまとめて）
@@ -196,7 +211,7 @@ export function Study({
 
   function reveal() {
     revealMs.current = performance.now() - startedAt;
-    autoPlay();
+    sayExample();
     setRevealed(true);
   }
 
