@@ -23,6 +23,7 @@ export type Session = {
   rid?: number;
   roundNo?: number;
   extra?: boolean; // 今日の分が終わったあとの「追加で回す」
+  plan?: "words" | "grammar"; // 試験日までの計画の、どの段か（v0.15〜）
   exam?: { id: string; setKey: string; limitMs: number }; // タイマー模試（v0.11〜）：1問ごとの正誤を出さず、最後にまとめて答え合わせ
 };
 
@@ -70,7 +71,12 @@ export function Study({
   onFinish: (results: AnswerResult[]) => void;
 }) {
   const { settings, scheduler } = store;
-  const pool = useMemo(() => poolOf(store.items, settings, session.deck), [store.items, settings, session.deck]);
+  // Supplement・Column の語が入るセットは、設定に関係なく、もう一度のときの誤答も Supplement から選べるように（v0.15〜）
+  const hasSupp = session.questions.some((x) => x.item.deck === "kinfre" && x.item.part !== "main");
+  const pool = useMemo(
+    () => poolOf(store.items, hasSupp ? { ...settings, includeSupplement: true } : settings, session.deck),
+    [store.items, settings, session.deck, hasSupp],
+  );
   const [queue, setQueue] = useState<Question[]>(session.questions);
   const [index, setIndex] = useState(0);
   const [unsure, setUnsure] = useState(false);

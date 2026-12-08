@@ -2,6 +2,7 @@
 // 教材本文は使わず、架空の問題（章12問＋模試5問）と架空の30語で行う
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { planOff } from "./planOff";
 
 const LETTERS = "ABCD";
 const answerOf = (n: number) => LETTERS[n % 4];
@@ -61,6 +62,7 @@ async function importAll(page: Page) {
   await page.locator("label", { hasText: "教材データを読み込む" }).locator("input[type=file]").setInputFiles(FILES);
   await expect(page.getByText("30語を読み込みました")).toBeVisible();
   await expect(page.getByText("文法 17問を読み込みました（章・模試セット 2）")).toBeVisible();
+  await planOff(page);
 }
 
 /** 表示中の問題を読み、正解か、わざと別の選択肢を押す。あやふやを押してから答えることもできる */

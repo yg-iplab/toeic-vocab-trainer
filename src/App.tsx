@@ -1,13 +1,14 @@
 // 画面の切り替え
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { db } from "./data/db";
 import { buildExamSet, examLimitMs, newExamId, type MockSet } from "./data/exam";
 import { ensurePersisted, isStandalone } from "./data/persist";
 import { pickActiveRound, pickNextRoundNo, roundDeck, roundLane, startMissedRound, startRound } from "./data/rounds";
 import { logsOfDeck, newIntroducedOn, recentMissIds, roundStats } from "./data/stats";
 import { localDay } from "./lib/date";
+import { buildExamPlan, buildPlanExtraSet, buildPlanGrammarSet, buildPlanWordSet } from "./srs/plan";
 import { buildDailySet, buildExtraSet, buildRoundSet, isSuppScope, poolOf, type RoundScope } from "./srs/session";
-import type { Round } from "./types";
+import { deckSettings, type Round } from "./types";
 import { DbErrorScreen } from "./ui/DbErrorScreen";
 import { Detail } from "./ui/Detail";
 import { ExamResult } from "./ui/Exam";
@@ -50,6 +51,25 @@ export default function App() {
   const suppRound = deck === "kinfre" ? pickActiveRound(store.rounds, deck, "supp") : undefined;
   const suppNextNo = pickNextRoundNo(store.rounds, "kinfre", "supp");
 
+  // v0.15〜 試験日までの計画（今日の学習）。試験日を過ぎたら null で、教材ごとの今日の学習に戻る
+  const makePlan = (now: number) =>
+    store.settings.examPlan
+      ? buildExamPlan({
+          items: store.items,
+          cards: store.cards,
+          logs: store.logs,
+          chapters: store.chapters,
+          now,
+          examDate: store.settings.examDate,
+          scheduler: store.scheduler,
+        })
+      : null;
+  const today = localDay(Date.now());
+  const plan = useMemo(
+    () => (store.loaded ? makePlan(Date.now()) : null),
+    [store.loaded, store.items, store.cards, store.logs, store.chapters, store.settings.examPlan, store.settings.examDate, store.scheduler, today],
+  );
+
   const begin = (session: Session) => {
     if (session.questions.length === 0) {
       alert("いま出せる問題がありません。教材の読み込みや設定を確かめてください。");
@@ -91,6 +111,36 @@ export default function App() {
       return;
     }
     begin({ deck, mode: "daily", label: "追加（期限前）", questions, extra: true });
+  };
+
+  // v0.15〜 試験日までの計画の1セット（単語・文法の復習）。Supplement の語も出すので、誤答も Supplement から選べるように
+  const wordPool = () => poolOf(store.items, { ...store.settings, includeSupplement: true }, "kinfre");
+  const startPlan = (step: "words" | "grammar") => {
+    const p = makePlan(Date.now());
+    const { settings } = store;
+    const questions = !p
+      ? []
+      : step === "words"
+        ? buildPlanWordSet(p.words, wordPool(), deckSettings(settings, "kinfre").setSize, settings.format, Math.random)
+        : buildPlanGrammarSet(p.grammar, deckSettings(settings, "deru1000").setSize, Math.random);
+    if (questions.length === 0) return setScreen({ name: "home" });
+    begin({ deck: step === "words" ? "kinfre" : "deru1000", mode: "daily", label: step === "words" ? "今日の単語" : "文法の復習", questions, plan: step });
+  };
+
+  const startPlanExtra = () => {
+    const { settings } = store;
+    const questions = buildPlanExtraSet(
+      { cards: store.cards, now: Date.now(), examDate: settings.examDate, scheduler: store.scheduler },
+      wordPool(),
+      deckSettings(settings, "kinfre").setSize,
+      settings.format,
+      Math.random,
+    );
+    if (questions.length === 0) {
+      alert("いま追加で回せる語がありません（直前の1時間に答えた語は出しません）。");
+      return;
+    }
+    begin({ deck: "kinfre", mode: "daily", label: "追加（試験の日に忘れていそうな語）", questions, plan: "words", extra: true });
   };
 
   // Part 5 タイマー模試（v0.11〜）
@@ -144,6 +194,9 @@ export default function App() {
       body = (
         <Home
           store={store}
+          plan={plan}
+          onPlan={startPlan}
+          onPlanExtra={startPlanExtra}
           activeRound={activeRound}
           suppRound={suppRound}
           standalone={standalone}
@@ -193,6 +246,8 @@ export default function App() {
           <ExamResult
             session={screen.session}
             results={screen.results}
+            redo={plan?.grammar.review.length ?? 0}
+            onRedo={() => startPlan("grammar")}
             onOpen={(id) => setScreen({ name: "detail", id, back: screen })}
             onHome={() => setScreen({ name: "home" })}
           />
@@ -207,7 +262,13 @@ export default function App() {
           results={screen.results}
           round={round}
           roundMissedIds={missedIds}
-          onAgain={() => (screen.session.mode === "round" && round ? continueRound(round) : screen.session.extra ? startExtra() : startDaily())}
+          planLeft={plan && screen.session.plan && !screen.session.extra ? plan[screen.session.plan].left : undefined}
+          onAgain={() => {
+            const s = screen.session;
+            if (s.mode === "round" && round) return void continueRound(round);
+            if (s.plan) return s.extra ? startPlanExtra() : startPlan(s.plan);
+            return s.extra ? startExtra() : startDaily();
+          }}
           onMissedRound={() => round && missedRound(round, missedIds)}
           onHome={() => setScreen({ name: "home" })}
           onOpen={(id) => setScreen({ name: "detail", id, back: screen })}

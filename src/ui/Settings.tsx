@@ -605,6 +605,13 @@ export function Settings({ store }: { store: Store }) {
 
       <section className="card form">
         <h2>学習の設定（共通）</h2>
+        <label className="check">
+          <input type="checkbox" checked={s.examPlan} onChange={(e) => update({ examPlan: e.target.checked })} />
+          試験日までの計画で「今日の学習」を組む
+        </label>
+        <p className="sub">
+          単語（復習・Supplement・860点レベルまでの新しい語）・タイマー模試・文法の復習を、試験日までの残りの日数で1日の量に割ります。オンのあいだ、上の「新しい語・問題（1日）」「開始番号」「Supplement も入れる」と下の「ミス・復習の割合」は使いません。試験日を過ぎると、教材ごとの今日の学習に戻ります。
+        </p>
         <Choice
           label="今日の学習で、ミス・復習の割合"
           value={s.reviewRatio}
@@ -643,7 +650,7 @@ export function Settings({ store }: { store: Store }) {
         />
         <p className="sub">🔊 のボタンは、公式音声を読み込んだ語・問題では公式音声（「公式」）、それ以外は端末の読み上げ機能（「合成」）で鳴ります。速さは公式と合成で別々に決められます。iPhone で鳴らないときは、マナーモード（消音）を切ってください。</p>
       </section>
-      <p className="footer-note">TOEIC単語・文法トレーナー v0.14（個人用の非公式ツール）・教材データはこの端末の中だけにあります</p>
+      <p className="footer-note">TOEIC単語・文法トレーナー v0.15（個人用の非公式ツール）・教材データはこの端末の中だけにあります</p>
     </div>
   );
 }

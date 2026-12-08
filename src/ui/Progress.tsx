@@ -69,6 +69,34 @@ export function BandTable({ bands, showCorrect }: { bands: Band[]; showCorrect?:
   );
 }
 
+/** レベル・Supplement・章ごとの習得率のゲージ（v0.15〜）。薄い色＝解いた、濃い色＝習得 */
+export function GaugeList({ bands }: { bands: Band[] }) {
+  return (
+    <ul className="gauge-list">
+      {bands.map((b) => (
+        <li key={b.key}>
+          <p className="gauge-head">
+            <span>
+              {b.label}
+              <span className="sub">（{b.total}）</span>
+            </span>
+            <span className="gauge-num">
+              習得 <b>{pct(b.mastered, b.total)}</b>%
+            </span>
+          </p>
+          <div className="progress stacked" role="progressbar" aria-valuenow={b.mastered} aria-valuemax={b.total} aria-label={`${b.label}の習得率 ${pct(b.mastered, b.total)}%`}>
+            <div className="progress-fill solved" style={{ width: `${pct(b.solved, b.total)}%` }} />
+            <div className="progress-fill" style={{ width: `${pct(b.mastered, b.total)}%` }} />
+          </div>
+          <p className="sub">
+            解いた {pct(b.solved, b.total)}%・定着 {pct(b.known, b.total)}%
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function useDeckPace(store: Store, deck: Deck, p: DeckProgress): Pace {
   return useMemo(
     () => deckPace(logsOfDeck(store.logs, deck), p.solved, p.total, Date.now(), store.settings.examDate),
@@ -115,23 +143,25 @@ export function DeckProgressCard({ store, deck }: { store: Store; deck: Deck }) 
         </span>
       </h2>
       <PctRow label="解いた" value={p.solved} total={p.total} />
+      <PctRow label="習得" value={p.mastered} total={p.total} />
       <PctRow label="定着" value={p.known} total={p.total} tone="known" />
       <p className="sub">
         解いた {p.solved}/{p.total}
+        {u}・習得 {p.mastered}
         {u}・定着 {p.known}
         {u}
       </p>
       <p className="pace">📅 {paceText(pace, u, store.settings.examDate)}</p>
-      {p.bands.length > 1 && <BandTable bands={p.bands} />}
+      {p.bands.length > 1 && <GaugeList bands={p.bands} />}
       {supp && supp.total > 0 && (
         <>
           <h3 className="supp-head">
             Supplement・Column<span className="sub">（{supp.total}問。上の本編の％には入れていません）</span>
           </h3>
-          <BandTable bands={supp.bands} />
+          <GaugeList bands={supp.bands} />
         </>
       )}
-      <p className="hint">解いた＝1回以上答えた。定着＝最後が○で、次の復習まで3週間以上もつ見込み（記録画面の「覚えた」と同じ）。</p>
+      <p className="hint">解いた＝1回以上答えた。習得＝最後の回答が迷わず○（「難しい」は入れない）。定着＝最後が○で、次の復習まで3週間以上もつ見込み（記録画面の「覚えた」と同じ）。</p>
     </section>
   );
 }

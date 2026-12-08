@@ -9,6 +9,7 @@ export function Result({
   results,
   round,
   roundMissedIds,
+  planLeft,
   onAgain,
   onMissedRound,
   onHome,
@@ -18,6 +19,7 @@ export function Result({
   results: AnswerResult[];
   round?: Round;
   roundMissedIds: string[];
+  planLeft?: number; // 試験日までの計画で、今日あと何問か（v0.15〜）
   onAgain: () => void;
   onMissedRound: () => void;
   onHome: () => void;
@@ -38,6 +40,11 @@ export function Result({
           {correct} <span>/ {results.length} 正解</span>
         </p>
         <p className="sub">回答はすべて保存しました。ミスした{what}は忘却曲線に合わせて早めに戻ってきます。</p>
+        {planLeft !== undefined && (
+          <p className="plan-left" role="status">
+            {planLeft > 0 ? `${session.label} あと${planLeft}${u}` : `✅ ${session.label}は終わりました`}
+          </p>
+        )}
       </section>
 
       {round && (
@@ -90,7 +97,7 @@ export function Result({
         </section>
       )}
 
-      {!(round && roundDone) && (
+      {!(round && roundDone) && planLeft !== 0 && (
         <button className="btn big" onClick={onAgain}>
           {session.mode === "round" ? "続きの問題へ" : "もう1セット"}
         </button>

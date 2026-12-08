@@ -12,6 +12,7 @@ export type Band = {
   solved: number; // 1回以上答えた
   known: number; // 定着（status が known：最後が○で、次の復習まで3週間以上もつ見込み）
   correct: number; // いま解ける（最後の回答〔その場のもう一度を除く〕が○）
+  mastered: number; // 習得（最後の回答が○で、「難しい」〔遅い・あやふや〕でもない）。v0.15〜
 };
 
 export type DeckProgress = Band & { bands: Band[] };
@@ -21,6 +22,11 @@ export function lastAnswerById(logs: ReviewLog[]): Map<string, ReviewLog> {
   const m = new Map<string, ReviewLog>();
   for (const l of logs.slice().sort((a, b) => a.ts - b.ts)) if (!l.retry) m.set(l.id, l);
   return m;
+}
+
+/** 習得：最後の回答が、迷わず○（v0.15〜。「正解」か「簡単」。遅い正解・あやふや・自己採点の「難しい」は入れない） */
+export function isMastered(last: ReviewLog | undefined): boolean {
+  return last !== undefined && last.correct && last.rating >= 3;
 }
 
 /** 語・問題ごとの最初の回答（その場のもう一度を除く） */
@@ -42,7 +48,7 @@ function bandOf(i: Item): { key: string; label: string; rank: number } {
 }
 
 function emptyBand(key: string, label: string): Band {
-  return { key, label, total: 0, solved: 0, known: 0, correct: 0 };
+  return { key, label, total: 0, solved: 0, known: 0, correct: 0, mastered: 0 };
 }
 
 /**
@@ -62,11 +68,13 @@ export function deckProgress(items: Item[], cards: Map<string, CardState>, logs:
     const solved = c !== undefined && c.status !== "new";
     const known = c?.status === "known";
     const correct = last.get(i.id)?.correct === true;
+    const mastered = isMastered(last.get(i.id));
     for (const x of [b, all]) {
       x.total++;
       if (solved) x.solved++;
       if (known) x.known++;
       if (correct) x.correct++;
+      if (mastered) x.mastered++;
     }
     bands.set(key, b);
   }
@@ -94,6 +102,7 @@ export function suppProgress(items: Item[], cards: Map<string, CardState>, logs:
       if (c !== undefined && c.status !== "new") x.solved++;
       if (c?.status === "known") x.known++;
       if (last.get(i.id)?.correct === true) x.correct++;
+      if (isMastered(last.get(i.id))) x.mastered++;
     }
     bands.set(i.part, b);
   }

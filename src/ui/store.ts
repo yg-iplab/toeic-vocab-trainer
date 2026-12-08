@@ -8,6 +8,9 @@ import { makeScheduler } from "../srs/scheduler";
 import type { AudioSeg, CardState, ChapterInfo, Item, MockScore, ReviewLog, Round, Settings, TipsDoc, UserNote } from "../types";
 import { DEFAULT_SETTINGS } from "../types";
 
+/** 「聞いた」を押した日を置く meta の名前（バックアップにも入る） */
+export const LISTENED_META_KEY = "planListened";
+
 export type StoreData = {
   loaded: boolean;
   items: Item[];
@@ -23,6 +26,7 @@ export type StoreData = {
   audioKeys: Set<string>; // 端末に入っている公式音声（key だけ。音声そのものは鳴らすときに読む）
   audioSegs: Map<string, AudioSeg>; // 単語の音声の「何秒〜何秒」
   mocks: MockScore[]; // 模試・IPの点（消した印のあるものも含む。表示は visibleMocks で）
+  listened: string[]; // 今日の学習の「聞いた」を押した日（YYYY-MM-DD）。v0.15〜
   error?: unknown; // データベースを開けなかったとき（「読み込み中…」のまま止めずに理由を出す）
 };
 
@@ -40,6 +44,7 @@ const EMPTY: StoreData = {
   audioKeys: new Set(),
   audioSegs: new Map(),
   mocks: [],
+  listened: [],
 };
 
 export type Store = StoreData & {
@@ -50,7 +55,7 @@ export type Store = StoreData & {
 
 /** 端末内のデータベースから全部読む */
 async function loadAll(): Promise<StoreData> {
-  const [items, chapters, tips, cards, notes, logs, rounds, settings, lastBackupAt, audioKeys, audioSegs, mocks] = await Promise.all([
+  const [items, chapters, tips, cards, notes, logs, rounds, settings, lastBackupAt, audioKeys, audioSegs, mocks, listened] = await Promise.all([
     db.items.orderBy("order").toArray(),
     db.chapters.orderBy("key").toArray(),
     db.tips.toArray(),
@@ -63,6 +68,7 @@ async function loadAll(): Promise<StoreData> {
     db.audio.toCollection().primaryKeys(),
     db.audioSegs.toArray(),
     loadMocks(),
+    getMeta<string[]>(LISTENED_META_KEY, []),
   ]);
   return {
     loaded: true,
@@ -79,6 +85,7 @@ async function loadAll(): Promise<StoreData> {
     audioKeys: new Set(audioKeys),
     audioSegs: new Map(audioSegs.map((s) => [s.id, s])),
     mocks,
+    listened,
   };
 }
 

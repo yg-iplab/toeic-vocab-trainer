@@ -2,6 +2,7 @@
 // それと「版2の DB（Phase 2 の記録）を新しい版で開いても記録が残る」こと
 // 教材本文は使わず、架空の問題（章12問＋模試5問）と架空の解き方で行う
 import { expect, test, type Page } from "@playwright/test";
+import { planOff } from "./planOff";
 
 const LETTERS = "ABCD";
 const answerOf = (n: number) => LETTERS[n % 4];
@@ -81,6 +82,7 @@ async function importAll(page: Page) {
   await expect(page.getByText("解き方 2本を読み込みました（巻頭・第1章）")).toBeVisible();
   await expect(page.getByText("飛ばした項目 1件")).toBeVisible();
   await expect(page.getByText(/解き方 2本$/)).toBeVisible();
+  await planOff(page);
 }
 
 /** 開いている解き方のシートの中身を確かめて閉じる */

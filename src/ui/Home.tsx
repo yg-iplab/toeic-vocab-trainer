@@ -5,11 +5,13 @@ import { saveSettings } from "../data/db";
 import { formatDuration, studyTimeSummary } from "../data/pace";
 import { dayStats, logsOfDeck, newIntroducedOn, unit } from "../data/stats";
 import { daysUntil, formatDayJa, localDay, streakDays } from "../lib/date";
+import type { ExamPlan } from "../srs/plan";
 import { dailyLeft, poolOf } from "../srs/session";
 import type { MockSet } from "../data/exam";
 import { deckSettings, type Deck, type KinfreFormat, type Round } from "../types";
 import { BackupPlaceHint, ProgressBar } from "./components";
 import { ExamCard } from "./Exam";
+import { PlanCard } from "./Plan";
 import { DeckProgressCard, ScoreSummaryCard } from "./Progress";
 import { backupDoneMessage, type BackupDone } from "./Settings";
 import type { Store } from "./store";
@@ -20,6 +22,9 @@ export const DECK_LABEL: Record<Deck, string> = { kinfre: "単語", deru1000: "�
 
 export function Home({
   store,
+  plan,
+  onPlan,
+  onPlanExtra,
   activeRound,
   suppRound,
   standalone,
@@ -34,6 +39,9 @@ export function Home({
   onStartExam,
 }: {
   store: Store;
+  plan: ExamPlan | null; // 試験日までの計画（v0.15〜。null なら教材ごとの今日の学習）
+  onPlan: (step: "words" | "grammar") => void;
+  onPlanExtra: () => void;
   activeRound?: Round;
   suppRound?: Round; // v0.14〜 Supplement・Column の周回（本編の周回と別に進む）
   standalone: boolean;
@@ -97,14 +105,6 @@ export function Home({
         <p className="exam-days">{daysLeft > 0 ? <>あと <b>{daysLeft}</b> 日</> : daysLeft === 0 ? "今日が本番" : "試験日を過ぎています"}</p>
       </section>
 
-      <div className="seg deck-switch" role="group" aria-label="教材">
-        {(["kinfre", "deru1000"] as const).map((d) => (
-          <button key={d} className={deck === d ? "on" : ""} aria-pressed={deck === d} onClick={() => deck !== d && update({ deck: d })}>
-            {DECK_LABEL[d]}
-          </button>
-        ))}
-      </div>
-
       {!standalone && (
         <section className="card notice">
           <p>
@@ -157,6 +157,27 @@ export function Home({
         </section>
       )}
 
+      {plan && store.items.length > 0 && (
+        <PlanCard
+          store={store}
+          plan={plan}
+          onWords={() => onPlan("words")}
+          onGrammar={() => onPlan("grammar")}
+          onExtra={onPlanExtra}
+          onStartExam={onStartExam}
+          onFormat={(format) => update({ format })}
+          onGoSettings={onGoSettings}
+        />
+      )}
+
+      <div className="seg deck-switch" role="group" aria-label="教材">
+        {(["kinfre", "deru1000"] as const).map((d) => (
+          <button key={d} className={deck === d ? "on" : ""} aria-pressed={deck === d} onClick={() => deck !== d && update({ deck: d })}>
+            {DECK_LABEL[d]}
+          </button>
+        ))}
+      </div>
+
       {!hasItems ? (
         <section className="card">
           <h2>はじめに</h2>
@@ -173,51 +194,54 @@ export function Home({
         </section>
       ) : (
         <>
-          <section className={`card ${doneToday ? "done-today" : ""}`}>
-            <h2>今日の学習</h2>
-            <p className="kpi">
-              復習の時期が来た{noun} <b>{due}</b>
-              <span className="sub">
-                今日の新しい{noun} あと {newLeft}・今日 {todayStat.answered}問・正解 {todayStat.correct}
-              </span>
-            </p>
-            {deck === "kinfre" && (
-              <div className="seg" role="group" aria-label="出題形式">
-                {(["mc", "flip"] as KinfreFormat[]).map((f) => (
-                  <button key={f} className={settings.format === f ? "on" : ""} onClick={() => update({ format: f })}>
-                    {f === "mc" ? "4択" : "めくる"}
+          {!plan && (
+            <section className={`card ${doneToday ? "done-today" : ""}`}>
+              <h2>今日の学習</h2>
+              <p className="kpi">
+                復習の時期が来た{noun} <b>{due}</b>
+                <span className="sub">
+                  今日の新しい{noun} あと {newLeft}・今日 {todayStat.answered}問・正解 {todayStat.correct}
+                </span>
+              </p>
+              {deck === "kinfre" && (
+                <div className="seg" role="group" aria-label="出題形式">
+                  {(["mc", "flip"] as KinfreFormat[]).map((f) => (
+                    <button key={f} className={settings.format === f ? "on" : ""} onClick={() => update({ format: f })}>
+                      {f === "mc" ? "4択" : "めくる"}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {doneToday ? (
+                <>
+                  <p className="done-msg" role="status">
+                    ✅ 今日の分は終わりました
+                  </p>
+                  <p className="hint">
+                    時期が来た復習も、今日の新しい{noun}も残っていません。余った時間は公式問題集に回してかまいません。期限前の{noun}を回したいときだけ、下のボタンを押してください（試験の日に忘れかけていそうな{noun}から出ます）。
+                  </p>
+                  <button className="btn ghost" onClick={onExtra}>
+                    追加で回す（期限前の{noun}・{setSize}問）
                   </button>
-                ))}
-              </div>
-            )}
-            {doneToday ? (
-              <>
-                <p className="done-msg" role="status">
-                  ✅ 今日の分は終わりました
-                </p>
-                <p className="hint">
-                  時期が来た復習も、今日の新しい{noun}も残っていません。余った時間は公式問題集に回してかまいません。期限前の{noun}を回したいときだけ、下のボタンを押してください（試験の日に忘れかけていそうな{noun}から出ます）。
-                </p>
-                <button className="btn ghost" onClick={onExtra}>
-                  追加で回す（期限前の{noun}・{setSize}問）
-                </button>
-              </>
-            ) : (
-              <>
-                <button className="btn big" onClick={onDaily}>
-                  今日の学習（{Math.min(setSize, due + newLeft)}問）
-                </button>
-                <p className="hint">
-                  時期が来た復習を先に（1セットの約{Math.round(settings.reviewRatio * 10)}割まで）、残りに新しい{noun}
-                  {deck === "kinfre" && newStartNo > 1 ? `（${newStartNo}番から）` : ""}が出ます。両方なくなったら今日の分は終わりです。
-                  {deck === "deru1000" && `目安は1問${deckSettings(settings, deck).hardMs / 1000}秒以内。`}
-                </p>
-              </>
-            )}
-          </section>
+                </>
+              ) : (
+                <>
+                  <button className="btn big" onClick={onDaily}>
+                    今日の学習（{Math.min(setSize, due + newLeft)}問）
+                  </button>
+                  <p className="hint">
+                    時期が来た復習を先に（1セットの約{Math.round(settings.reviewRatio * 10)}割まで）、残りに新しい{noun}
+                    {deck === "kinfre" && newStartNo > 1 ? `（${newStartNo}番から）` : ""}が出ます。両方なくなったら今日の分は終わりです。
+                    {deck === "deru1000" && `目安は1問${deckSettings(settings, deck).hardMs / 1000}秒以内。`}
+                  </p>
+                </>
+              )}
+            </section>
+          )}
 
           <section className="card">
             <h2>周回</h2>
+            {plan && <p className="sub">試験日までは、上の「今日の学習」だけで足ります。周回は、範囲を決めて回したい日に。</p>}
             {activeRound ? (
               <>
                 <p className="round-label">{activeRound.label}</p>

@@ -1,6 +1,7 @@
 // 実際の画面を自動で操作して、記録が残ることを確かめる（教材本文は使わず、架空の30語で行う）
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { planOff } from "./planOff";
 
 const N = 30;
 function chapterMd(): string {
@@ -30,6 +31,7 @@ async function importChapter(page: Page) {
     buffer: Buffer.from(chapterMd(), "utf-8"),
   });
   await expect(page.getByText(`${N}語を読み込みました`)).toBeVisible();
+  await planOff(page);
 }
 
 /** 表示中の単語 wordN を読み、正解（意味N）か、わざと別の選択肢を押す */

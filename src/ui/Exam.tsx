@@ -70,11 +70,15 @@ export function ExamCard({ store, onStart }: { store: Store; onStart: (set: Mock
 export function ExamResult({
   session,
   results,
+  redo,
+  onRedo,
   onOpen,
   onHome,
 }: {
   session: Session;
   results: AnswerResult[];
+  redo: number; // 今日の「文法の復習」に入っている問題の数（試験日までの計画がオフなら0。v0.15〜）
+  onRedo: () => void;
   onOpen: (id: string) => void;
   onHome: () => void;
 }) {
@@ -128,6 +132,11 @@ export function ExamResult({
         </ul>
       </section>
 
+      {redo > 0 && (
+        <button className="btn big" onClick={onRedo}>
+          間違えた問題を解き直す（解説つき・{redo}問）
+        </button>
+      )}
       <button className="btn ghost" onClick={onHome}>
         ホームへ
       </button>
