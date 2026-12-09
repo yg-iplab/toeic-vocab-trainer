@@ -1709,3 +1709,22 @@ h3.mini {
 .progress-fill.solved {
   opacity: 0.3;
 }
+
+/* v0.16〜 本に無い補足（Supplement・Column の用法・解説・AI の例文の印） */
+.usage {
+  font-size: 0.9rem;
+  margin: 6px 0 4px;
+}
+
+.usage b {
+  font-size: 0.78rem;
+  color: var(--accent);
+  margin-right: 4px;
+}
+
+.example-note,
+.ai-note {
+  color: var(--muted);
+  font-size: 0.78rem;
+  margin: 4px 0;
+}

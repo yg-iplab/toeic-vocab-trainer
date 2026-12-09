@@ -1,6 +1,11 @@
 // 回答後に見せる教材の文の整え方（例文・語彙）。教材の文そのものは書き換えず、見せ方だけを決める
 
-type ExampleSource = { word: string; example_en?: string; example_en_blank?: string };
+type ExampleSource = { word: string; example_en?: string; example_en_blank?: string; example_hl?: string };
+
+/** v0.16〜 本に例文が無く、AI が足した例文か（章ファイルの「AI補足」に「例文」がある） */
+export function aiExample(item: { ai_added?: string }): boolean {
+  return !!item.ai_added?.includes("例文");
+}
 
 /** 回答後に見せる例文。全文（例文EN）を優先する。穴あき（頭文字＋---）は出題用なので、全文が無いときだけ */
 export function exampleText(item: ExampleSource): string | undefined {
@@ -13,6 +18,8 @@ export function exampleText(item: ExampleSource): string | undefined {
  */
 export function exampleMissesWord(item: ExampleSource): boolean {
   const text = exampleText(item);
+  // v0.16〜 太字にする部分が章ファイルに書いてあり（AI が足した例文）、例文に全部あれば、見出し語は入っている
+  if (text && hlParts(item.example_hl).length && hlParts(item.example_hl).every((h) => text.includes(h))) return false;
   const head = item.word.trim().split(/\s+/)[0]?.toLowerCase().replace(/[^a-z'-]/g, "") ?? "";
   if (!text || !head) return false;
   const stem = head.slice(0, Math.max(3, head.length - 3));
@@ -146,6 +153,33 @@ export function cleanExample(text: string, word: string): string {
 export type TextPart = { text: string; hit: boolean };
 
 /** 例文の中の見出し語を太字にするための区切り（2語以上の見出し語は、続いて出てくればまとめて） */
+/** 章ファイルの「強調」（" | " で区切る）を部分ごとに */
+function hlParts(hl: string | undefined): string[] {
+  return (hl ?? "").split("|").map((h) => h.trim()).filter(Boolean);
+}
+
+/**
+ * 例文の中の見出し語を太字にする部分に分ける。v0.16〜 章ファイルに「強調」があれば、その文字どおりの部分（2か所まで可）を太字にする。
+ * 無い・例文に見つからないときは見出し語から探す（highlightParts）
+ */
+export function highlightExample(text: string, word: string, hl?: string): TextPart[] {
+  const want = hlParts(hl);
+  if (want.length) {
+    const out: TextPart[] = [];
+    let rest = text;
+    for (const h of want) {
+      const at = rest.indexOf(h);
+      if (at < 0) return highlightParts(text, word);
+      if (at > 0) out.push({ text: rest.slice(0, at), hit: false });
+      out.push({ text: h, hit: true });
+      rest = rest.slice(at + h.length);
+    }
+    if (rest) out.push({ text: rest, hit: false });
+    return out;
+  }
+  return highlightParts(text, word);
+}
+
 export function highlightParts(text: string, word: string): TextPart[] {
   const split = (at: number, len: number): TextPart[] =>
     [

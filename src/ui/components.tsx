@@ -4,7 +4,7 @@ import { loadAudioBlob, type ClipRef, type ItemClips } from "../data/audio";
 import { posLabel } from "../data/dataVersion";
 import { noLabel } from "../data/stats";
 import { tipsButtonLabel, type TipsRef } from "../data/tips";
-import { cleanExample, exampleMissesWord, exampleText, fixOcrCase, highlightParts, joinJaSpaces, noteLines, vocabFromExplanation } from "../lib/itemText";
+import { aiExample, cleanExample, exampleMissesWord, exampleText, fixOcrCase, highlightExample, highlightParts, joinJaSpaces, noteLines, vocabFromExplanation } from "../lib/itemText";
 import { clipUrl, playClip, readyUrl } from "../lib/audioPlayer";
 import { canSpeak, filledSentence, speak } from "../lib/speech";
 import { LETTERS, type CardState, type ChapterInfo, type DeruItem, type Item, type KinfreItem, type Status, type UserNote } from "../types";
@@ -205,7 +205,8 @@ export function ItemInfo({
 }) {
   const raw = exampleText(item);
   // v0.8〜 表示のときだけ読み取りのかけらを落とし、見出し語を太字にする（章ファイルは書き換えない）
-  const example = raw ? fixOcrCase(cleanExample(raw, item.word)) : undefined; // v0.11〜 大文字・小文字の読み違いも直す
+  // v0.16〜 AI が足した例文は読み取りの直しをしない（書いたとおりに出す）
+  const example = raw ? (aiExample(item) ? raw : fixOcrCase(cleanExample(raw, item.word))) : undefined; // v0.11〜 大文字・小文字の読み違いも直す
   const missing = exampleMissesWord(item);
   return (
     <div className="item-info">
@@ -220,7 +221,7 @@ export function ItemInfo({
             <p lang="en" className="example-en">
               {missing
                 ? example
-                : highlightParts(example, item.word).map((part, i) =>
+                : highlightExample(example, item.word, item.example_hl).map((part, i) =>
                     part.hit ? (
                       <b key={i} className="hl">
                         {part.text}
@@ -238,6 +239,7 @@ export function ItemInfo({
           )}
           {example && item.example_fixed && <p className="example-warn">🎧 抜けていた語を公式音声の聞き取りで補った例文です</p>}
           {item.example_ja && <p className="example-ja">{joinJaSpaces(item.example_ja)}</p>}
+          {example && aiExample(item) && <p className="example-note">✍ 本に例文が無い語のため、TOEIC の場面で作った例文です（本の例文ではありません）</p>}
         </div>
       )}
       {/* v0.14〜 意味が2つあり、本に例文が2つある語の2つ目 */}
@@ -250,6 +252,18 @@ export function ItemInfo({
         </div>
       )}
       {item.appear_text && <p className="appear">出るパート：{item.appear_text}</p>}
+      {/* v0.16〜 本に無い補足（Supplement・Column の語。用法・TOEIC での出方） */}
+      {item.usage && (
+        <p className="usage">
+          <b>用法</b> {item.usage}
+        </p>
+      )}
+      {item.commentary && (
+        <details className="notes commentary" open>
+          <summary>解説（TOEICでの出方）</summary>
+          <p className="note-line">{item.commentary}</p>
+        </details>
+      )}
       {item.notes_right && (
         <details className="notes" open>
           <summary>右欄の補足（教材）</summary>
@@ -268,9 +282,10 @@ export function ItemInfo({
       )}
       {item.mnemonic_src && (
         <p className="memo">
-          <b>覚え方（DB）</b> {item.mnemonic_src}
+          <b>{item.ai_added?.includes("覚え方") ? "覚え方" : "覚え方（DB）"}</b> {item.mnemonic_src}
         </p>
       )}
+      {item.ai_added && <p className="ai-note">✍ {aiNoteText(item.ai_added)}</p>}
       {note?.mnemonic && (
         <p className="memo mine">
           <b>自分の覚え方</b> {note.mnemonic}
@@ -284,6 +299,12 @@ export function ItemInfo({
       {card && card.miss_count > 0 && <p className="miss-count">これまでのミス：{card.miss_count}回</p>}
     </div>
   );
+}
+
+/** 「AI補足」の欄（例「品詞・用法・例文・解説・覚え方（2026-12-10）」）を、画面の注記に */
+function aiNoteText(v: string): string {
+  const what = v.replace(/（[^（）]*）\s*$/, "").trim();
+  return `${what}は本に無いため、AI が補ったものです（辞書の語法に沿って作成）`;
 }
 
 /** 一覧の1行の中身（単語は 語＋訳、文法は 分野＋問題文） */

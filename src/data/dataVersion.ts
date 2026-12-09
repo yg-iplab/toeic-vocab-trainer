@@ -11,7 +11,7 @@ export function staleKinfreCount(items: Item[], expected = KINFRE_DATA_VERSION):
 }
 
 /** v0.14〜 Supplement・Column の章ファイルの版（2026-12-03 に写真から作り直した。それより前の s01〜s07 は読み取りが崩れていた） */
-export const SUPP_DATA_VERSION = "20261203";
+export const SUPP_DATA_VERSION = "20261210"; // v0.16〜 本に品詞・例文が無い語に、用法・例文・解説・覚え方を足した版
 
 /** Supplement・Column の語のうち、古い版（2026-12-03 より前）の章ファイルから読み込んだ語の数 */
 export function staleSuppCount(items: Item[], expected = SUPP_DATA_VERSION): number {
@@ -43,6 +43,7 @@ const POS_NAME: Record<string, string> = {
   接副: "接続副詞", // v0.14〜 Supplement 4 の表の「接続副詞」の列
   代: "代名詞",
   助: "助動詞",
+  文: "決まり文句", // v0.16〜 Supplement の定型表現のうち、それだけで1文になる表現
 };
 
 export function posLabel(p: string): string {

@@ -29,6 +29,10 @@ const FIELD_KEYS: Record<string, keyof RawEntry> = {
   覚え方: "mnemonic",
   ミス: "wrong_note",
   品質: "quality",
+  用法: "usage", // v0.16〜 本に無い補足（AI）
+  解説: "commentary",
+  強調: "example_hl",
+  AI補足: "ai_added",
 };
 
 type RawEntry = {
@@ -50,6 +54,10 @@ type RawEntry = {
   mnemonic?: string;
   wrong_note?: string;
   quality?: string;
+  usage?: string;
+  commentary?: string;
+  example_hl?: string;
+  ai_added?: string;
 };
 
 /** Drive の表示で付くことがある Markdown のエスケープ（\# や \_）を外す */
@@ -133,6 +141,10 @@ function toItem(raw: RawEntry): KinfreItem | string {
     quality: clean(raw.quality),
     mnemonic_src: clean(raw.mnemonic),
     wrong_note_src: clean(raw.wrong_note),
+    usage: clean(raw.usage),
+    commentary: clean(raw.commentary),
+    example_hl: clean(raw.example_hl),
+    ai_added: clean(raw.ai_added),
   };
 }
 
@@ -216,6 +228,10 @@ export function parseKinfreJsonl(text: string): ParseResult<KinfreItem> {
       quality: str("quality"),
       mnemonic: str("mnemonic"),
       wrong_note: str("wrong_note"),
+      usage: str("usage"),
+      commentary: str("commentary"),
+      example_hl: str("example_hl"),
+      ai_added: str("ai_added"),
     };
     const r = toItem(raw);
     if (typeof r === "string") skipped.push(r);

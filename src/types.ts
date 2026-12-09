@@ -42,6 +42,11 @@ export type KinfreItem = ItemBase & {
   mnemonic_src?: string; // 章ファイルに既に書かれていた覚え方
   wrong_note_src?: string; // 章ファイルに既に書かれていたミス
   dataVersion?: string; // v0.13〜 章ファイルの頭の「- 版: 20261202」（古い章ファイルには無い）
+  // v0.16〜 本に無い補足（Supplement・Column の語に AI が足したもの。章ファイルの「AI補足」に何を足したかが書いてある）
+  usage?: string; // 用法（語法の型。例「〇〇 S V（後ろは文）」）
+  commentary?: string; // 解説（TOEIC での出方）
+  example_hl?: string; // 例文の中で太字にする部分（章ファイルの「強調」。2か所なら " | " でつなぐ）
+  ai_added?: string; // AI が足した欄の名前（例「品詞・用法・例文・解説・覚え方（2026-12-10）」）
 };
 
 /** 文法（Part 5）の1問。選択肢は本のまま（アプリで作らない） */

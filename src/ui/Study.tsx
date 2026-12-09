@@ -5,7 +5,7 @@ import { formatClock } from "../data/exam";
 import { recordAnswer } from "../data/record";
 import { tipsForItem } from "../data/tips";
 import { formatInterval } from "../lib/date";
-import { cleanExample, exampleMissesWord, exampleText, fixOcrCase } from "../lib/itemText";
+import { aiExample, cleanExample, exampleMissesWord, exampleText, fixOcrCase } from "../lib/itemText";
 import { speak, stopSpeaking } from "../lib/speech";
 import { RATING_LABEL, ratingForChoice } from "../srs/rating";
 import { previewDue } from "../srs/scheduler";
@@ -137,7 +137,7 @@ export function Study({
     if (clip) return playOfficialNow(clip, settings.officialRate);
     // 見出し語が読み取れていない例文（⚠）は、合成音声では穴のまま読んでしまうので読まない
     const raw = exampleText(q.item);
-    if (raw && !exampleMissesWord(q.item)) speak(fixOcrCase(cleanExample(raw, q.item.word)), settings.speechRate);
+    if (raw && !exampleMissesWord(q.item)) speak(aiExample(q.item) ? raw : fixOcrCase(cleanExample(raw, q.item.word)), settings.speechRate);
   };
 
   // 直前の回答で増えた「もう一度」と結果を取りこぼさないよう、最新の値を受け取れるようにする

@@ -149,7 +149,7 @@ export function Home({
         <section className="card warn stale-data">
           <p>
             <b>Supplement の教材データが古い版です（{staleSupp}語）。</b>
-            本の写真から作り直した Supplement 1〜7・Column 2 の章ファイル（{versionLabel(SUPP_DATA_VERSION)} 版）があります。設定 →「教材データを読み込む」で Drive の <code>kinfre/chapters</code> の s01〜s07・c02 の .md（8本）を選び直してください。古い Supplement の語は読み込み直すと消えます（本編の記録はそのままです）。
+            Supplement 1〜7・Column 2 の新しい章ファイル（{versionLabel(SUPP_DATA_VERSION)} 版。本に品詞・例文が無い語に、用法・例文・TOEICでの出方・覚え方を足した版）があります。設定 →「教材データを読み込む」で Drive の <code>kinfre/chapters</code> の s01〜s07・c02 の .md（8本）を選び直してください。語の番号は前の版と同じなので、Supplement の学習記録もそのまま引き継がれます。
           </p>
           <button className="btn small" onClick={onGoSettings}>
             設定を開く
