@@ -69,6 +69,17 @@ describe("新しい語の割り方", () => {
     expect(p.missingSupp).toEqual(["c02", "s02", "s04", "s05", "s06", "s07"]);
   });
 
+  it("v0.17〜 Supplement 2（パート1の語）をいちばん先に出し、終われば次の Supplement へ", () => {
+    const w = new World([...supp("s01", 30, 10000), ...supp("s04", 30, 40000), ...supp("s02", 60, 20000)]);
+    const p = w.plan(at(11)); // 120 ÷ 10 = 12
+    expect(p.words.supp).toHaveLength(12);
+    expect(p.words.supp.every((i) => i.deck === "kinfre" && i.part === "s02")).toBe(true); // s02 は s01 より先
+    expect(p.words.supp.map((i) => i.id)[0]).toBe("kinfre-s02-0001"); // Supplement の中は本の順
+    for (const i of supp("s02", 60, 20000)) w.answer(i.id, 4, at(11, 9));
+    const next = w.plan(at(10));
+    expect(next.words.supp.every((i) => i.deck === "kinfre" && i.part === "s01")).toBe(true);
+  });
+
   it("今日やった分は引き、終われば0。やらなかった日の分は、次の日からに割り直す", () => {
     const w = new World(supp("s01", 50, 1));
     for (const i of w.plan(at(11)).words.supp) w.answer(i.id, 4, at(11)); // 5語

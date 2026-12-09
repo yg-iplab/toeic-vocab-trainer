@@ -16,8 +16,11 @@ import { EXTRA_SKIP_RECENT_MS, examTime, isMockChapter, makeQuestion, similarFre
 
 /** 計画で新しく出す本編のレベルの上限（点）。これより上のレベルは、試験までの新しい語に入れない */
 export const PLAN_LEVEL_MAX = 860;
-/** Supplement・Column を出す順（設問文・接続・定型表現・多義語を先に。パート1の語と部署・職業名は後） */
-export const PLAN_SUPP_ORDER = ["s01", "s04", "s07", "s06", "c02", "s05", "s02", "s03"];
+/**
+ * Supplement・Column を出す順。v0.17〜 Supplement 2（パート1の語）をいちばん先に（2026-12-10：本番のパート1に出そうで、分からない語がまだ多いため）。
+ * そのあとは前と同じ（設問文・接続・定型表現・多義語を先に。部署・職業名は後）
+ */
+export const PLAN_SUPP_ORDER = ["s02", "s01", "s04", "s07", "s06", "c02", "s05", "s03"];
 /** 1日に新しく出す上限（やらない日が続いても、1日の量が増えすぎないように） */
 export const PLAN_NEW_MAX = { supp: 130, main: 40 };
 /** 1日の復習の上限（弱い語から出すので、上限で外れるのは試験の日まで覚えていそうな語） */
