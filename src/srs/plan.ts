@@ -1,5 +1,5 @@
 // 試験日までの計画で出す「今日の学習」（v0.15〜）
-// - 単語：復習（試験の日に忘れていそうな語から）・まだ解いていない Supplement・Column・本編の新しい語（860点レベルまで）
+// - 単語：復習（試験の日に忘れていそうな語から）・まだ解いていない Supplement・Column・本編の新しい語（v0.18〜 730点レベルまで。復習もこの範囲だけ）
 // - 文法：Part 5 のタイマー模試・間違えた問題の復習・類題
 // - 聞く：本編の例文の音声を200語ずつ（聞くのは別の音声アプリ。ここは範囲と「聞いた」の印だけ）
 // 試験の前々日までに新しい語と模試が終わるように1日の量に割り、前日はミスの総復習にする
@@ -14,8 +14,11 @@ import { deckOf, type AudioSeg, type CardState, type ChapterInfo, type Deck, typ
 import { retrievability } from "./scheduler";
 import { EXTRA_SKIP_RECENT_MS, examTime, isMockChapter, makeQuestion, similarFresh } from "./session";
 
-/** 計画で新しく出す本編のレベルの上限（点）。これより上のレベルは、試験までの新しい語に入れない */
-export const PLAN_LEVEL_MAX = 860;
+/**
+ * 計画で出す本編のレベルの上限（点）。これより上のレベルは、新しい語にも復習にも追加にも聞く範囲にも入れない。
+ * v0.18〜 860 → 730（2026-12-10：試験までの単語は 730点までと Supplement・Column に絞り、浮いた時間を公式問題集に回す。860点レベルは試験のあと）
+ */
+export const PLAN_LEVEL_MAX = 730;
 /**
  * Supplement・Column を出す順。v0.17〜 Supplement 2（パート1の語）をいちばん先に（2026-12-10：本番のパート1に出そうで、分からない語がまだ多いため）。
  * そのあとは前と同じ（設問文・接続・定型表現・多義語を先に。部署・職業名は後）
@@ -23,8 +26,11 @@ export const PLAN_LEVEL_MAX = 860;
 export const PLAN_SUPP_ORDER = ["s02", "s01", "s04", "s07", "s06", "c02", "s05", "s03"];
 /** 1日に新しく出す上限（やらない日が続いても、1日の量が増えすぎないように） */
 export const PLAN_NEW_MAX = { supp: 130, main: 40 };
-/** 1日の復習の上限（弱い語から出すので、上限で外れるのは試験の日まで覚えていそうな語） */
-export const PLAN_REVIEW_MAX = 100;
+/**
+ * 1日の復習の上限（弱い語から出すので、上限で外れるのは試験の日まで覚えていそうな語）。
+ * v0.18〜 100 → 50（単語を1日70分ほどで切っても、Supplement・Column の新しい語が残らないように）
+ */
+export const PLAN_REVIEW_MAX = 50;
 /** 前日（ミスの総復習）と当日に出す語の上限 */
 export const PLAN_EVE_WORDS = 250;
 export const PLAN_DAY_WORDS = 50;
@@ -86,6 +92,8 @@ export function levelScore(i: KinfreItem): number | undefined {
 }
 
 const inPlanLevel = (i: KinfreItem) => (levelScore(i) ?? 0) <= PLAN_LEVEL_MAX;
+/** 計画で出す単語か（Supplement・Column と、レベルの上限までの本編） */
+const inPlanWords = (i: Item): i is KinfreItem => i.deck === "kinfre" && (i.part !== "main" || inPlanLevel(i));
 const isNewCard = (c: CardState | undefined) => !c || c.fsrs.state === 0;
 
 /** その日の終わり（次の日の0時の1ミリ秒前） */
@@ -170,7 +178,7 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
   const answeredToday = (i: Item) => (seen.get(i.id)?.today.length ?? 0) > 0;
 
   // ---- 単語 ----
-  const words = a.items.filter((i): i is KinfreItem => i.deck === "kinfre");
+  const words = a.items.filter(inPlanWords);
   const fresh = words.filter((i) => isNewCard(a.cards.get(i.id)));
   const studied = words.filter((i) => !isNewCard(a.cards.get(i.id)));
   const suppRank = (i: KinfreItem) => {
@@ -178,10 +186,10 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
     return k < 0 ? PLAN_SUPP_ORDER.length : k;
   };
   const freshSupp = fresh.filter((i) => i.part !== "main").sort((x, y) => suppRank(x) - suppRank(y) || x.order - y.order);
-  const freshMain = fresh.filter((i) => i.part === "main" && inPlanLevel(i)).sort((x, y) => x.order - y.order);
+  const freshMain = fresh.filter((i) => i.part === "main").sort((x, y) => x.order - y.order);
   const firstToday = studied.filter((i) => seen.get(i.id)?.firstDay === today);
   const suppToday = firstToday.filter((i) => i.part !== "main").length;
-  const mainToday = firstToday.filter((i) => i.part === "main" && inPlanLevel(i)).length;
+  const mainToday = firstToday.filter((i) => i.part === "main").length;
 
   const wordLogsToday = words.reduce((n, i) => n + (seen.get(i.id)?.today.length ?? 0), 0);
   const reviewedToday = studied.filter((i) => answeredToday(i) && seen.get(i.id)?.firstDay !== today).length;
@@ -315,7 +323,7 @@ export function buildPlanGrammarSet(g: GrammarPlan, size: number, rng: Rng): Que
   return shuffle([...review, ...similar], rng);
 }
 
-/** 今日の分が終わったあと、押したときだけ：試験の日に忘れていそうな語から（直前の1時間に答えた語は出さない） */
+/** 今日の分が終わったあと、押したときだけ：試験の日に忘れていそうな語から（直前の1時間に答えた語と、レベルの上限より上の語は出さない） */
 export function buildPlanExtraSet(
   a: Pick<PlanArgs, "cards" | "now" | "examDate" | "scheduler">,
   pool: Item[],
@@ -327,7 +335,7 @@ export function buildPlanExtraSet(
   const list = pool
     .filter((i) => {
       const c = a.cards.get(i.id);
-      return !isNewCard(c) && (c!.fsrs.last_review === null || a.now - c!.fsrs.last_review >= EXTRA_SKIP_RECENT_MS);
+      return inPlanWords(i) && !isNewCard(c) && (c!.fsrs.last_review === null || a.now - c!.fsrs.last_review >= EXTRA_SKIP_RECENT_MS);
     })
     .map((i) => ({ i, r: retrievability(a.cards.get(i.id), at, a.scheduler) }))
     .sort((x, y) => x.r - y.r)

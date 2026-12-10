@@ -11,7 +11,7 @@ import { LISTENED_META_KEY, type Store } from "./store";
 
 export type PlanGauge = { label: string; total: number; mastered: number };
 
-/** 計画で上げたい範囲の習得率：730点まで・Supplement と Column・860点レベル（レベルの書いていない教材は「本編」だけ） */
+/** 計画で上げたい範囲の習得率：600点まで・Supplement と Column・730点レベル（v0.18〜。レベルの書いていない教材は「本編」だけ） */
 export function planGauges(items: Item[], logs: ReviewLog[]): PlanGauge[] {
   const last = lastAnswerById(logs);
   const base: PlanGauge = { label: "本編", total: 0, mastered: 0 };
@@ -31,7 +31,7 @@ export function planGauges(items: Item[], logs: ReviewLog[]): PlanGauge[] {
   return [base, supp, top].filter((g) => g.total > 0);
 }
 
-/** 新しい本編の語の呼び方（全部同じレベルなら「860点レベル」） */
+/** 新しい本編の語の呼び方（全部同じレベルなら「730点レベル」） */
 function mainLabel(list: Item[]): string {
   const levels = new Set(list.map((i) => (i.deck === "kinfre" ? levelScore(i) : undefined)));
   const [only] = levels;

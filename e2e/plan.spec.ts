@@ -45,8 +45,8 @@ function grammar(heading: string, from: number, to: number): string[] {
 
 const FILES = [
   file("01_test.md", words("600点レベル 架空", 1, 20)),
-  file("03_test.md", words("860点レベル 架空", 701, 710)),
-  file("04_test.md", words("990点レベル 架空", 901, 910)),
+  file("03_test.md", words("730点レベル 架空", 401, 410)),
+  file("04_test.md", words("860点レベル 架空", 701, 710)),
   file("s01_test.md", supplement("s01", 18)),
   file("01_testA_1.md", grammar("第1章 テスト用の章A", 1, 12)),
   file("08_testmock_1.md", grammar("テスト模試 セット1", 13, 15)),
@@ -71,7 +71,7 @@ test("試験日までの計画：単語・タイマー模試・文法の復習�
   await page.getByRole("button", { name: "設定", exact: true }).click();
   await page.locator("label", { hasText: "教材データを読み込む" }).locator("input[type=file]").setInputFiles(FILES);
   await expect(page.getByText("58語を読み込みました")).toBeVisible();
-  await setExamDate(page, 7); // 新しい語を進める日は6日：Supplement 18÷6＝3、本編（600・860）30÷6＝5、模試 2÷6→1
+  await setExamDate(page, 7); // 新しい語を進める日は6日：Supplement 18÷6＝3、本編（600・730。v0.18〜 860 は出さない）30÷6＝5、模試 2÷6→1
 
   const card = page.locator(".plan-card");
   await expect(card).toContainText("試験まで あと7日");
@@ -89,7 +89,7 @@ test("試験日までの計画：単語・タイマー模試・文法の復習�
   let missed = "";
   for (let k = 0; k < 9; k++) {
     const word = (await page.locator(".word").innerText()).trim();
-    expect(word).not.toMatch(/^word9/); // 990点レベルは出さない
+    expect(word).not.toMatch(/^word7/); // v0.18〜 860点レベルは出さない
     if (!missed) missed = word;
     await page.getByRole("button", { name: "答えを見る" }).click();
     const retry = await page.locator(".retry-tag").isVisible();

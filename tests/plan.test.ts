@@ -58,14 +58,16 @@ const mocks = (sets: number, size = 3) =>
   Array.from({ length: sets * size }, (_, k) => fakeDeruItem(500 + k, { chapter: `m${String(Math.floor(k / size) + 1).padStart(2, "0")}`, section: "テスト分野X" }));
 
 describe("新しい語の割り方", () => {
-  it("試験の前々日までに終わるように割り、990点レベルは出さない。Supplement は決めた順", () => {
-    const w = new World([...level(1, 10, "600点レベル 架空"), ...level(701, 740, "860点レベル 架空"), ...level(901, 910, "990点レベル 架空"), ...supp("s03", 30, 5000), ...supp("s01", 60, 6000)]);
+  it("試験の前々日までに終わるように割り、v0.18〜 860点・990点レベルは出さない。Supplement は決めた順", () => {
+    const w = new World([...level(1, 10, "600点レベル 架空"), ...level(401, 440, "730点レベル 架空"), ...level(701, 740, "860点レベル 架空"), ...level(901, 910, "990点レベル 架空"), ...supp("s03", 30, 5000), ...supp("s01", 60, 6000)]);
     const p = w.plan(at(11)); // 新しい語を進める日は10日
     expect(p.phase).toBe("build");
     expect(p.words.supp).toHaveLength(9); // 90 ÷ 10
-    expect(p.words.main).toHaveLength(5); // 本編は 600 と 860 の50語 ÷ 10
+    expect(p.words.main).toHaveLength(5); // 本編は 600 と 730 の50語 ÷ 10
     expect(p.words.supp.every((i) => i.deck === "kinfre" && i.part === "s01")).toBe(true); // s01 は s03 より先
     expect(p.words.main.map((i) => i.no)).toEqual([1, 2, 3, 4, 5]);
+    for (const i of w.items.filter((i) => i.no <= 440)) w.answer(i.id, 4, at(11, 9)); // 600・730 を全部やると、本編の新しい語は無くなる
+    expect(w.plan(at(10)).words.main).toEqual([]);
     expect(p.missingSupp).toEqual(["c02", "s02", "s04", "s05", "s06", "s07"]);
   });
 
@@ -89,7 +91,7 @@ describe("新しい語の割り方", () => {
   });
 
   it("日数が少なくても、1日の上限を超えない", () => {
-    const w = new World([...supp("s01", 900, 1), ...level(1, 300, "860点レベル 架空")]);
+    const w = new World([...supp("s01", 900, 1), ...level(1, 300, "730点レベル 架空")]);
     const p = w.plan(at(3));
     expect(p.words.supp).toHaveLength(PLAN_NEW_MAX.supp);
     expect(p.words.main).toHaveLength(PLAN_NEW_MAX.main);
@@ -113,6 +115,23 @@ describe("復習", () => {
     w.answer(a.id, 1, at(10, 11)); // もう1回やったら、また間違えても今日は出さない
     expect(w.plan(at(10, 12)).words.again).toEqual([]);
     expect(w.plan(at(10, 12)).words.done).toBe(3);
+  });
+
+  it("v0.18〜 860点レベルの語は、もう覚えはじめていても、復習・最後のもう1回・前日・追加・聞く範囲に出さない", () => {
+    const w = new World([...level(1, 10, "600点レベル 架空"), ...level(401, 410, "730点レベル 架空"), ...level(701, 720, "860点レベル 架空"), ...supp("s01", 5, 5000)]);
+    for (const i of w.items) w.answer(i.id, 1, at(12)); // 全部まちがえた（860点レベルも）
+    const is860 = (i: Item) => i.no >= 701;
+    const p = w.plan(at(10));
+    expect(p.words.review).toHaveLength(25); // 600・730・Supplement だけ
+    expect(p.words.review.some(is860)).toBe(false);
+    expect(p.listen).toEqual(listenRange(10, 410)); // 聞く範囲も 730点レベルの最後の番号まで
+    w.answer("kinfre-0701", 1, at(10, 9), "round"); // 計画の外で 860点レベルの語をまちがえても
+    expect(w.plan(at(10, 10)).words.again).toEqual([]);
+    expect(w.plan(at(10, 10)).words.done).toBe(0);
+    expect(w.plan(at(1)).words.review.some(is860)).toBe(false);
+    const qs = buildPlanExtraSet({ cards: w.cards, now: at(2), examDate: EXAM, scheduler }, w.items, 100, "flip", rng);
+    expect(qs).toHaveLength(25);
+    expect(qs.some((q) => is860(q.item))).toBe(false);
   });
 
   it("前日は新しい語を出さず、ミスした語・あやふやな語だけ。当日は少しだけ", () => {
@@ -236,9 +255,9 @@ describe("習得率と時間の目安", () => {
     w.answer("kinfre-0002", 2, at(5));
     w.answer("kinfre-s01-0001", 4, at(5));
     expect(planGauges(w.items, w.logs)).toEqual([
-      { label: "730点まで", total: 20, mastered: 1 },
+      { label: "600点まで", total: 10, mastered: 1 },
       { label: "Supplement・Column", total: 4, mastered: 1 },
-      { label: "860点レベル", total: 5, mastered: 0 },
+      { label: "730点レベル", total: 10, mastered: 0 },
     ]);
     expect(planGauges([fakeItem(1)], [])).toEqual([{ label: "本編", total: 1, mastered: 0 }]);
   });
