@@ -9,6 +9,7 @@ import {
   buildPlanWordSet,
   listenFiles,
   listenRange,
+  mockQuotaLeft,
   pickPlanWords,
   PLAN_DAY_WORDS,
   PLAN_EVE_WORDS,
@@ -203,6 +204,24 @@ describe("タイマー模試と文法の復習", () => {
     expect(w.plan(at(10, 13)).mocks.left).toBe(0);
     expect(w.plan(at(9)).mocks.left).toBe(2); // 11 ÷ 8日
     expect(w.plan(at(1)).mocks.left).toBe(0); // 前日は復習だけ
+  });
+
+  it("v0.19〜 日ごとの重みで模試を割る（解けなかった日を0にし、土日に寄せる）。重みが無ければ今までどおり", () => {
+    const day = (n: number) => localDay(at(n));
+    const wts = { [day(9)]: 0, [day(8)]: 2, [day(7)]: 3, [day(6)]: 2 };
+    expect(mockQuotaLeft(11, 0, at(9), 8, wts)).toBe(0); // 解けなかった日
+    // 次の日から 2・3・2・1・1・1・1 で前々日に終わる
+    const per: number[] = [];
+    let left = 11;
+    for (let n = 8; n >= 2; n--) {
+      const q = mockQuotaLeft(left, 0, at(n), n - 1, wts);
+      per.push(q);
+      left -= q;
+    }
+    expect(per).toEqual([2, 3, 2, 1, 1, 1, 1]);
+    expect(mockQuotaLeft(10, 1, at(8), 7, wts)).toBe(1); // 1つ解いたら、今日はあと1
+    expect(mockQuotaLeft(13, 0, at(8), 7, wts)).toBe(3); // 残りが多ければ割合で増える
+    expect(mockQuotaLeft(11, 0, at(8), 8, {})).toBe(2); // 重みが無ければ 11 ÷ 8日
   });
 
   it("模試で間違えた問題は、その日のうちに1回解き直す。類題は章の問題から（模試の問題は使わない）", () => {

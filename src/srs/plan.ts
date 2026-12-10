@@ -40,6 +40,15 @@ export const PLAN_EVE_GRAMMAR = 120;
 export const PLAN_SIMILAR_PER_DAY = 5;
 /** 聞く範囲の1つ分（語） */
 export const PLAN_LISTEN_STEP = 200;
+/**
+ * タイマー模試を日ごとにどれだけ寄せるか（重み。書いていない日は1）。残りのセットを、今日から前々日までの重みの割合で割る。
+ * v0.19〜 2026-12-10（木）は解けなかったので0、その2セットを土日に1つずつ（12/12 は3・12/13 は2）。
+ * 12/11 から 2・3・2・1・1・1・1 で 12/17 に13セット。また解けない日があっても、残りはこの割合で割り直す。
+ * 試験日ごとに持つ（試験日を変えたら効かない）
+ */
+export const PLAN_MOCK_WEIGHTS: Record<string, Record<string, number>> = {
+  "2026-12-19": { "2026-12-10": 0, "2026-12-11": 2, "2026-12-12": 3, "2026-12-13": 2 },
+};
 
 /** build＝前々日まで（新しい語も出す）、eve＝前日（ミスの総復習）、day＝当日 */
 export type PlanPhase = "build" | "eve" | "day";
@@ -126,6 +135,16 @@ function seenById(logs: ReviewLog[], today: string): Map<string, Seen> {
 function quotaLeft(left: number, doneToday: number, days: number, max = Infinity): number {
   if (days <= 0) return 0;
   return Math.min(left, Math.max(0, Math.min(max, Math.ceil((left + doneToday) / days)) - doneToday));
+}
+
+/** 今日から days 日分（前々日まで）の重みで、今日の模試のセット数を出す（重みが全部1なら quotaLeft と同じ） */
+export function mockQuotaLeft(left: number, doneToday: number, now: number, days: number, weights: Record<string, number> = {}): number {
+  if (days <= 0) return 0;
+  const d = new Date(now);
+  const w = Array.from({ length: days }, (_, k) => weights[localDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() + k, 12).getTime())] ?? 1);
+  const sum = w.reduce((a, b) => a + b, 0);
+  if (sum <= 0) return quotaLeft(left, doneToday, days);
+  return Math.min(left, Math.max(0, Math.ceil(((left + doneToday) * w[0]) / sum - 1e-9) - doneToday));
 }
 
 /**
@@ -233,7 +252,7 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
     total: sets.length,
     finished: sets.length - openSets.length,
     doneToday: setsToday,
-    left: quotaLeft(openSets.length, setsToday, newDays),
+    left: mockQuotaLeft(openSets.length, setsToday, a.now, newDays, PLAN_MOCK_WEIGHTS[a.examDate]),
     next: openSets[0],
   };
 
