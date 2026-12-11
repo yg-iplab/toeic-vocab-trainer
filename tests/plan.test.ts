@@ -17,6 +17,7 @@ import {
   PLAN_REVIEW_MAX,
   PLAN_SIMILAR_PER_DAY,
   secPerAnswer,
+  studyWeight,
   type ExamPlan,
 } from "../src/srs/plan";
 import { applyReview, makeScheduler } from "../src/srs/scheduler";
@@ -222,6 +223,26 @@ describe("タイマー模試と文法の復習", () => {
     expect(mockQuotaLeft(10, 1, at(8), 7, wts)).toBe(1); // 1つ解いたら、今日はあと1
     expect(mockQuotaLeft(13, 0, at(8), 7, wts)).toBe(3); // 残りが多ければ割合で増える
     expect(mockQuotaLeft(11, 0, at(8), 8, {})).toBe(2); // 重みが無ければ 11 ÷ 8日
+  });
+
+  it("v0.20〜 ①単語・③文法の重み：12/11 は0、その分を 12/12・13 に半分ずつ（新しい語は割合で、上限は重みを掛ける）", () => {
+    const d = (s: string) => new Date(`${s}T08:00:00`).getTime();
+    expect(studyWeight("2026-12-19", d("2026-12-11"))).toBe(0);
+    expect(studyWeight("2026-12-19", d("2026-12-12"))).toBe(1.5);
+    expect(studyWeight("2026-12-19", d("2026-12-13"))).toBe(1.5);
+    expect(studyWeight("2026-12-19", d("2026-12-14"))).toBe(1);
+    expect(studyWeight(EXAM, d("2026-12-12"))).toBe(1); // ほかの試験日には効かない
+    const wts = { "2026-12-11": 0, "2026-12-12": 1.5, "2026-12-13": 1.5 };
+    // 残り70語を 12/11〜17 の7日で：0・15・15・10・10・10・10（均等なら 10ずつ）
+    const per: number[] = [];
+    let left = 70;
+    for (let k = 0; k < 7; k++) {
+      const q = mockQuotaLeft(left, 0, d(`2026-12-${11 + k}`), 7 - k, wts, Math.round(130 * (k === 0 ? 0 : k <= 2 ? 1.5 : 1)));
+      per.push(q);
+      left -= q;
+    }
+    expect(per).toEqual([0, 15, 15, 10, 10, 10, 10]);
+    expect(mockQuotaLeft(70, 0, d("2026-12-12"), 6, wts, 12)).toBe(12); // 上限は超えない
   });
 
   it("模試で間違えた問題は、その日のうちに1回解き直す。類題は章の問題から（模試の問題は使わない）", () => {

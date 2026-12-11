@@ -49,6 +49,15 @@ export const PLAN_LISTEN_STEP = 200;
 export const PLAN_MOCK_WEIGHTS: Record<string, Record<string, number>> = {
   "2026-12-19": { "2026-12-10": 0, "2026-12-11": 2, "2026-12-12": 3, "2026-12-13": 2 },
 };
+/**
+ * ①単語と③文法の復習を日ごとにどれだけ寄せるか（重み。書いていない日は1）。
+ * 新しい語は、残りを今日から前々日までの重みの割合で割る。復習・文法の復習・類題の1日の上限は、重みを掛ける。
+ * v0.20〜 2026-12-11（金）は解けなかったので0、その分を土日に半分ずつ（12/12・13 は1.5）。
+ * 試験日ごとに持つ（試験日を変えたら効かない）
+ */
+export const PLAN_STUDY_WEIGHTS: Record<string, Record<string, number>> = {
+  "2026-12-19": { "2026-12-11": 0, "2026-12-12": 1.5, "2026-12-13": 1.5 },
+};
 
 /** build＝前々日まで（新しい語も出す）、eve＝前日（ミスの総復習）、day＝当日 */
 export type PlanPhase = "build" | "eve" | "day";
@@ -138,13 +147,25 @@ function quotaLeft(left: number, doneToday: number, days: number, max = Infinity
 }
 
 /** 今日から days 日分（前々日まで）の重みで、今日の模試のセット数を出す（重みが全部1なら quotaLeft と同じ） */
-export function mockQuotaLeft(left: number, doneToday: number, now: number, days: number, weights: Record<string, number> = {}): number {
+export function mockQuotaLeft(
+  left: number,
+  doneToday: number,
+  now: number,
+  days: number,
+  weights: Record<string, number> = {},
+  max = Infinity,
+): number {
   if (days <= 0) return 0;
   const d = new Date(now);
   const w = Array.from({ length: days }, (_, k) => weights[localDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() + k, 12).getTime())] ?? 1);
   const sum = w.reduce((a, b) => a + b, 0);
-  if (sum <= 0) return quotaLeft(left, doneToday, days);
-  return Math.min(left, Math.max(0, Math.ceil(((left + doneToday) * w[0]) / sum - 1e-9) - doneToday));
+  if (sum <= 0) return quotaLeft(left, doneToday, days, max);
+  return Math.min(left, Math.max(0, Math.min(max, Math.ceil(((left + doneToday) * w[0]) / sum - 1e-9)) - doneToday));
+}
+
+/** 今日の①単語・③文法の重み（書いていない日は1） */
+export function studyWeight(examDate: string, now: number): number {
+  return PLAN_STUDY_WEIGHTS[examDate]?.[localDay(now)] ?? 1;
 }
 
 /**
@@ -182,6 +203,8 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
   const phase: PlanPhase = daysLeft === 0 ? "day" : daysLeft === 1 ? "eve" : "build";
   const newDays = daysLeft - 1; // 新しい語と模試を進める日（今日から試験の前々日まで）
   const today = localDay(a.now);
+  const sw = studyWeight(a.examDate, a.now); // 今日の①単語・③文法の重み（解けなかった日の分を寄せる）
+  const studyW = PLAN_STUDY_WEIGHTS[a.examDate];
   const todayEnd = endOfDay(a.now);
   const seen = seenById(a.logs, today);
   const at = Math.max(a.now, examTime(a.examDate));
@@ -219,7 +242,7 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
     review = open
       .filter((i) => a.cards.get(i.id)!.due <= todayEnd)
       .sort(byWeak)
-      .slice(0, Math.max(0, PLAN_REVIEW_MAX - reviewedToday));
+      .slice(0, Math.max(0, Math.round(PLAN_REVIEW_MAX * sw) - reviewedToday));
   } else {
     const max = phase === "eve" ? PLAN_EVE_WORDS : PLAN_DAY_WORDS;
     const doneIds = studied.filter(answeredToday).length;
@@ -228,8 +251,8 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
       .sort(byWeak)
       .slice(0, Math.max(0, max - doneIds));
   }
-  const supp = freshSupp.slice(0, quotaLeft(freshSupp.length, suppToday, newDays, PLAN_NEW_MAX.supp));
-  const main = freshMain.slice(0, quotaLeft(freshMain.length, mainToday, newDays, PLAN_NEW_MAX.main));
+  const supp = freshSupp.slice(0, mockQuotaLeft(freshSupp.length, suppToday, a.now, newDays, studyW, Math.round(PLAN_NEW_MAX.supp * sw)));
+  const main = freshMain.slice(0, mockQuotaLeft(freshMain.length, mainToday, a.now, newDays, studyW, Math.round(PLAN_NEW_MAX.main * sw)));
   // 今日間違えた語は、その日の最後にもう1回だけ（次の日からは、いつもの復習に戻る）
   const again =
     phase === "day"
@@ -275,7 +298,7 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
             return (seen.get(i.id)?.last?.rating ?? 4) <= 2 || (c!.miss_count > 0 && c!.due <= todayEnd);
           })
           .sort((x, y) => wrongLast(y) - wrongLast(x) || byWeak(x, y))
-          .slice(0, Math.max(0, (phase === "eve" ? PLAN_EVE_GRAMMAR : PLAN_GRAMMAR_MAX) - (deruDone - similarDone)));
+          .slice(0, Math.max(0, (phase === "eve" ? PLAN_EVE_GRAMMAR : Math.round(PLAN_GRAMMAR_MAX * sw)) - (deruDone - similarDone)));
   let similar: Item[] = [];
   if (phase === "build") {
     const byId = new Map(deru.map((i) => [i.id, i]));
@@ -284,7 +307,7 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
       .filter((i): i is (typeof deru)[number] => i !== undefined);
     // 模試セットの問題は、タイマー模試のためにとっておく
     const freshDeru = deru.filter((i) => i.deck === "deru1000" && !isMockChapter(i.chapter) && isNewCard(a.cards.get(i.id)));
-    similar = similarFresh(freshDeru, missed).slice(0, Math.max(0, PLAN_SIMILAR_PER_DAY - similarDone));
+    similar = similarFresh(freshDeru, missed).slice(0, Math.max(0, Math.round(PLAN_SIMILAR_PER_DAY * sw) - similarDone));
   }
   const grammar: GrammarPlan = { review: deruReview, similar, done: deruDone, left: deruReview.length + similar.length };
 
