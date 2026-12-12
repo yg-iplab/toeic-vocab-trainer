@@ -13,9 +13,11 @@ import {
   pickPlanWords,
   PLAN_DAY_WORDS,
   PLAN_EVE_WORDS,
+  PLAN_MOCK_WEIGHTS,
   PLAN_NEW_MAX,
   PLAN_REVIEW_MAX,
   PLAN_SIMILAR_PER_DAY,
+  PLAN_STUDY_WEIGHTS,
   secPerAnswer,
   studyWeight,
   type ExamPlan,
@@ -225,13 +227,12 @@ describe("タイマー模試と文法の復習", () => {
     expect(mockQuotaLeft(11, 0, at(8), 8, {})).toBe(2); // 重みが無ければ 11 ÷ 8日
   });
 
-  it("v0.20〜 ①単語・③文法の重み：12/11 は0、その分を 12/12・13 に半分ずつ（新しい語は割合で、上限は重みを掛ける）", () => {
+  it("v0.20〜 ①単語・③文法の重み：試験日 12/19 のときだけ効く（新しい語は割合で、上限は重みを掛ける）", () => {
     const d = (s: string) => new Date(`${s}T08:00:00`).getTime();
     expect(studyWeight("2026-12-19", d("2026-12-11"))).toBe(0);
-    expect(studyWeight("2026-12-19", d("2026-12-12"))).toBe(1.5);
     expect(studyWeight("2026-12-19", d("2026-12-13"))).toBe(1.5);
-    expect(studyWeight("2026-12-19", d("2026-12-14"))).toBe(1);
-    expect(studyWeight(EXAM, d("2026-12-12"))).toBe(1); // ほかの試験日には効かない
+    expect(studyWeight("2026-12-19", d("2026-12-18"))).toBe(1);
+    expect(studyWeight(EXAM, d("2026-12-13"))).toBe(1); // ほかの試験日には効かない
     const wts = { "2026-12-11": 0, "2026-12-12": 1.5, "2026-12-13": 1.5 };
     // 残り70語を 12/11〜17 の7日で：0・15・15・10・10・10・10（均等なら 10ずつ）
     const per: number[] = [];
@@ -243,6 +244,25 @@ describe("タイマー模試と文法の復習", () => {
     }
     expect(per).toEqual([0, 15, 15, 10, 10, 10, 10]);
     expect(mockQuotaLeft(70, 0, d("2026-12-12"), 6, wts, 12)).toBe(12); // 上限は超えない
+  });
+
+  it("v0.21〜 12/12 の分を平日へ：①②③とも 12/12 は0、模試は 12/13 から 2・2・2・2・1、新しい語は前々日（12/17）に終わる", () => {
+    const d = (s: string) => new Date(`${s}T08:00:00`).getTime();
+    const split = (total: number, wts: Record<string, number>) => {
+      const per: number[] = [];
+      let left = total;
+      for (let k = 0; k < 6; k++) {
+        const q = mockQuotaLeft(left, 0, d(`2026-12-${12 + k}`), 6 - k, wts);
+        per.push(q);
+        left -= q;
+      }
+      return per;
+    };
+    expect(split(9, PLAN_MOCK_WEIGHTS["2026-12-19"])).toEqual([0, 2, 2, 2, 2, 1]);
+    expect(split(11, PLAN_MOCK_WEIGHTS["2026-12-19"]).reduce((a, b) => a + b, 0)).toBe(11); // 12/11 の2セットが残っていても 12/17 に終わる
+    expect(split(70, PLAN_STUDY_WEIGHTS["2026-12-19"])).toEqual([0, 16, 14, 14, 13, 13]);
+    expect(studyWeight("2026-12-19", d("2026-12-12"))).toBe(0);
+    for (const x of [14, 15, 16, 17]) expect(studyWeight("2026-12-19", d(`2026-12-${x}`))).toBe(1.3);
   });
 
   it("模試で間違えた問題は、その日のうちに1回解き直す。類題は章の問題から（模試の問題は使わない）", () => {
