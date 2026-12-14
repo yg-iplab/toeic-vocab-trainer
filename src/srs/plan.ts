@@ -38,6 +38,8 @@ export const PLAN_DAY_WORDS = 50;
 export const PLAN_GRAMMAR_MAX = 25;
 export const PLAN_EVE_GRAMMAR = 120;
 export const PLAN_SIMILAR_PER_DAY = 5;
+/** 文法：試験当日の上限（単語を止めているときだけ。単語の代わりに軽く） */
+export const PLAN_DAY_GRAMMAR = 20;
 /** 聞く範囲の1つ分（語） */
 export const PLAN_LISTEN_STEP = 200;
 /**
@@ -45,11 +47,12 @@ export const PLAN_LISTEN_STEP = 200;
  * v0.19〜 2026-12-10（木）は解けなかったので0、その2セットを土日に1つずつ（12/12 は3・12/13 は2）。
  * v0.21〜 2026-12-12（土）も解く時間が無いので0、その3セットを月〜水に1つずつ（12/14〜16 は2）。
  * v0.22〜 2026-12-13（日）も進められないので0。残り9セットなら 12/14 から 3・2・2・2 で 12/17 に13セット。
+ * v0.23〜 2026-12-14（月）も解けないので0。残り9セットなら 12/15〜17 に3つずつ。
  * また解けない日があっても、残りはこの割合で割り直す。
  * 試験日ごとに持つ（試験日を変えたら効かない）
  */
 export const PLAN_MOCK_WEIGHTS: Record<string, Record<string, number>> = {
-  "2026-12-19": { "2026-12-10": 0, "2026-12-11": 2, "2026-12-12": 0, "2026-12-13": 0, "2026-12-14": 3, "2026-12-15": 2, "2026-12-16": 2, "2026-12-17": 2 },
+  "2026-12-19": { "2026-12-10": 0, "2026-12-11": 2, "2026-12-12": 0, "2026-12-13": 0, "2026-12-14": 0 },
 };
 /**
  * ①単語と③文法の復習を日ごとにどれだけ寄せるか（重み。書いていない日は1）。
@@ -59,11 +62,18 @@ export const PLAN_MOCK_WEIGHTS: Record<string, Record<string, number>> = {
  * v0.22〜 2026-12-13（日）も進められないので0。平日に足すと1日の量が多すぎるので、12/14〜17 は1に戻す（1日の上限はいつもどおり）。
  * 上限で入りきらない新しい語（出す順のいちばん後＝Supplement 3 の部署・職業名など）は、試験のあとに回す。
  * 金曜（12/18）は前日なので新しい語は出さない。金曜の分は、いつものミスの総復習（PLAN_EVE_WORDS まで）に入る。
+ * v0.23〜 2026-12-14（月）も解けないので0。12/15〜17 は、止めた単語（PLAN_WORDS_OFF）の時間を文法に回して3
+ * （1日の上限が 復習75問・類題15問。1問40秒なら約60分）。
  * 試験日ごとに持つ（試験日を変えたら効かない）
  */
 export const PLAN_STUDY_WEIGHTS: Record<string, Record<string, number>> = {
-  "2026-12-19": { "2026-12-11": 0, "2026-12-12": 0, "2026-12-13": 0 },
+  "2026-12-19": { "2026-12-11": 0, "2026-12-12": 0, "2026-12-13": 0, "2026-12-14": 0, "2026-12-15": 3, "2026-12-16": 3, "2026-12-17": 3 },
 };
+/**
+ * ①単語を止める最初の日（試験日→日付）。この日から試験日まで単語を出さず、文法だけにする。
+ * v0.23〜 2026-12-14 から。試験の次の日（12/20）からは計画が終わり、教材ごとの今日の学習で単語も出る。記録は消さない。
+ */
+export const PLAN_WORDS_OFF: Record<string, string> = { "2026-12-19": "2026-12-14" };
 
 /** build＝前々日まで（新しい語も出す）、eve＝前日（ミスの総復習）、day＝当日 */
 export type PlanPhase = "build" | "eve" | "day";
@@ -93,6 +103,7 @@ export type ExamPlan = {
   phase: PlanPhase;
   daysLeft: number; // 試験まであと何日（当日は0）
   words: WordPlan;
+  wordsOff: boolean; // 単語を止めている（PLAN_WORDS_OFF。試験の次の日から再開）
   mocks: MockPlan;
   grammar: GrammarPlan;
   listen?: ListenPlan;
@@ -172,6 +183,13 @@ export function mockQuotaLeft(
 /** 今日の①単語・③文法の重み（書いていない日は1） */
 export function studyWeight(examDate: string, now: number): number {
   return PLAN_STUDY_WEIGHTS[examDate]?.[localDay(now)] ?? 1;
+}
+
+/** 今日は①単語を止めているか */
+export function isWordsOff(examDate: string, now: number): boolean {
+  const from = PLAN_WORDS_OFF[examDate];
+  const today = localDay(now);
+  return from !== undefined && today >= from && today <= examDate;
 }
 
 /**
@@ -267,7 +285,10 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
           const t = seen.get(i.id)?.today ?? [];
           return t.length === 1 && !t[0].correct;
         });
-  const wordPlan: WordPlan = { review, supp, main, again, done: wordLogsToday, left: review.length + supp.length + main.length + again.length };
+  const wordsOff = isWordsOff(a.examDate, a.now);
+  const wordPlan: WordPlan = wordsOff
+    ? { review: [], supp: [], main: [], again: [], done: wordLogsToday, left: 0 }
+    : { review, supp, main, again, done: wordLogsToday, left: review.length + supp.length + main.length + again.length };
 
   // ---- タイマー模試 ----
   const sets = mockSets(a.items, a.chapters);
@@ -293,18 +314,19 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
   const deruDone = deru.reduce((n, i) => n + (seen.get(i.id)?.today ?? []).filter((l) => l.mode === "daily").length, 0);
   const similarDone = deru.filter((i) => seen.get(i.id)?.firstDay === today && seen.get(i.id)?.firstMode === "daily").length;
   const wrongLast = (i: Item) => Number(seen.get(i.id)?.last?.correct === false);
+  const grammarMax = phase === "eve" ? PLAN_EVE_GRAMMAR : phase === "day" ? PLAN_DAY_GRAMMAR : Math.round(PLAN_GRAMMAR_MAX * sw);
   const deruReview =
-    phase === "day"
+    phase === "day" && !wordsOff
       ? []
       : deru
           .filter((i) => {
             const c = a.cards.get(i.id);
             if (isNewCard(c) || redoneToday(i)) return false;
-            if (phase === "eve") return weak(i);
+            if (phase !== "build") return weak(i);
             return (seen.get(i.id)?.last?.rating ?? 4) <= 2 || (c!.miss_count > 0 && c!.due <= todayEnd);
           })
           .sort((x, y) => wrongLast(y) - wrongLast(x) || byWeak(x, y))
-          .slice(0, Math.max(0, (phase === "eve" ? PLAN_EVE_GRAMMAR : Math.round(PLAN_GRAMMAR_MAX * sw)) - (deruDone - similarDone)));
+          .slice(0, Math.max(0, grammarMax - (deruDone - similarDone)));
   let similar: Item[] = [];
   if (phase === "build") {
     const byId = new Map(deru.map((i) => [i.id, i]));
@@ -322,6 +344,7 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
     phase,
     daysLeft,
     words: wordPlan,
+    wordsOff,
     mocks,
     grammar,
     listen: listenRange(

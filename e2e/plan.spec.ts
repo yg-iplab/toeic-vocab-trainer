@@ -156,3 +156,54 @@ test("試験日までの計画：単語・タイマー模試・文法の復習�
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test("v0.23〜 試験日 12/19：12/14 から単語を止めて文法だけにし、12/20 に単語が戻る", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  const go = async (day: string) => {
+    await page.clock.setFixedTime(new Date(`2026-12-${day}T09:00:00+09:00`));
+    await page.reload();
+  };
+  await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
+  await page.goto("./");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await expect(page.getByLabel("試験日", { exact: true })).toHaveValue("2026-12-19");
+  await page.locator("label", { hasText: "教材データを読み込む" }).locator("input[type=file]").setInputFiles(FILES);
+  await expect(page.getByText("58語を読み込みました")).toBeVisible();
+  await page.getByRole("button", { name: "ホーム", exact: true }).click();
+
+  const card = page.locator(".plan-card");
+  const wordButton = card.getByRole("button", { name: /単語をやる|追加で回す/ });
+  // 12/14：単語は無く、模試も0
+  await expect(card).toContainText("単語は 12/20 から再開します");
+  await expect(card).toContainText("✅ タイマー模試");
+  await expect(wordButton).toBeHidden();
+  await expect(card.locator(".plan-gauge")).toHaveCount(0);
+
+  // 12/15：①タイマー模試 → ②文法の復習
+  await go("15");
+  await expect(card).toContainText("① タイマー模試");
+  await expect(card).toContainText("② 文法の復習");
+  await expect(wordButton).toBeHidden();
+  await page.screenshot({ path: "test-results/plan_03_words_off.png", fullPage: true });
+  await card.getByRole("button", { name: "テスト模試 セット1をはじめる（3問）" }).click();
+  for (let n = 13; n <= 15; n++) {
+    await expect(page.locator(".p5-head .no")).toHaveText(String(n).padStart(4, "0"));
+    await page.locator(".choice").filter({ hasNotText: `(${answerOf(n)}) ` }).first().click();
+  }
+  await page.getByRole("button", { name: "ホームへ" }).click();
+  await expect(card).toContainText("間違えた・遅かった問題 3・類題 12");
+
+  // 当日：文法を少しだけ
+  await go("19");
+  await expect(card).toContainText("当日：軽く確かめる");
+  await expect(card.getByRole("button", { name: "文法の復習をやる（3問）" })).toBeVisible();
+  await expect(wordButton).toBeHidden();
+  await page.screenshot({ path: "test-results/plan_04_exam_day.png", fullPage: true });
+
+  // 12/20：計画が終わり、教材ごとの今日の学習で単語が出る
+  await go("20");
+  await expect(card).toBeHidden();
+  await expect(page.getByRole("button", { name: /今日の学習（/ })).toBeVisible();
+  await page.getByRole("button", { name: /今日の学習（/ }).click();
+  await expect(page.locator(".word")).toBeVisible();
+});

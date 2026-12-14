@@ -38,6 +38,13 @@ function mainLabel(list: Item[]): string {
   return levels.size === 1 && only ? `${only}点レベル` : "本編の新しい語";
 }
 
+/** 単語を再開する日（試験の次の日）を「12/20」の形で */
+function wordsBackDay(examDate: string): string {
+  const [y, m, d] = examDate.split("-").map(Number);
+  const next = new Date(y, m - 1, d + 1);
+  return `${next.getMonth() + 1}/${next.getDate()}`;
+}
+
 const about = (sec: number) => `約${Math.max(1, Math.round(sec / 60))}分`;
 
 /** 1段（見出し・進み具合・説明・ボタン） */
@@ -99,7 +106,7 @@ export function PlanCard({
   const now = Date.now();
   const today = localDay(now);
   const { settings } = store;
-  const { words, mocks, grammar, listen, phase } = plan;
+  const { words, wordsOff, mocks, grammar, listen, phase } = plan;
   const gauges = useMemo(() => planGauges(store.items, store.logs), [store.items, store.logs]);
   const wordSec = useMemo(() => secPerAnswer(store.logs, "kinfre", now), [store.logs, today]);
   const deruSec = useMemo(() => secPerAnswer(store.logs, "deru1000", now), [store.logs, today]);
@@ -141,7 +148,7 @@ export function PlanCard({
         </span>
       </h2>
 
-      {gauges.length > 0 && (
+      {gauges.length > 0 && !wordsOff && (
         <div className="plan-gauges" role="group" aria-label="習得率">
           {gauges.map((g) => (
             <div className="plan-gauge" key={g.label}>
@@ -158,8 +165,10 @@ export function PlanCard({
         </div>
       )}
 
+      {hasWords && wordsOff && <p className="sub">いまは文法に集中。単語は {wordsBackDay(settings.examDate)} から再開します（これまでの記録は残っています）。</p>}
+
       <ol className="plan-steps">
-        {hasWords && (
+        {hasWords && !wordsOff && (
           <Step no={no()} title="単語" done={words.done} total={words.done + words.left} unit="語" finished={words.left === 0}>
             {words.left > 0 ? (
               <>
@@ -208,7 +217,7 @@ export function PlanCard({
           </Step>
         )}
 
-        {hasDeru && phase !== "day" && (
+        {hasDeru && (phase !== "day" || wordsOff) && (
           <Step no={no()} title="文法の復習" done={grammar.done} total={grammar.done + grammar.left} unit="問" finished={grammar.left === 0 && grammar.done > 0}>
             {grammar.left > 0 ? (
               <>
@@ -248,7 +257,13 @@ export function PlanCard({
         </p>
       )}
       <p className="hint">
-        {phase === "build"
+        {wordsOff
+          ? phase === "build"
+            ? "1日の量は、試験の前々日までにタイマー模試が終わるように割っています。できなかった分は、次の日からに割り直します。"
+            : phase === "eve"
+              ? "間違えた問題の総復習です。最後に間違えた問題から出るので、途中でやめてもかまいません。"
+              : "間違えた問題だけを軽く。"
+          : phase === "build"
           ? "1日の量は、試験の前々日までに新しい語とタイマー模試が終わるように割っています。できなかった分は、次の日からに割り直します。"
           : phase === "eve"
             ? "新しい語は出ません。試験の日に忘れていそうな順に出るので、途中でやめてもかまいません。"
