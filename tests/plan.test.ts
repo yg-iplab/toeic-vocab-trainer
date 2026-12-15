@@ -16,6 +16,8 @@ import {
   PLAN_DAY_WORDS,
   PLAN_EVE_WORDS,
   PLAN_MOCK_WEIGHTS,
+  mockOnEve,
+  eveGrammarExtra,
   PLAN_NEW_MAX,
   PLAN_REVIEW_MAX,
   PLAN_SIMILAR_PER_DAY,
@@ -247,18 +249,22 @@ describe("タイマー模試と文法の復習", () => {
     expect(mockQuotaLeft(70, 0, d("2026-12-12"), 6, wts, 12)).toBe(12); // 上限は超えない
   });
 
-  it("v0.23〜 12/14 も0：残り9セットは 12/15〜17 に3つずつ。③文法は単語の時間を回して3倍", () => {
+  it("v0.24〜 12/14・15 は0：残り9セットは 12/16・17 に4つ、前日 12/18 に1つ。③文法は 12/16・17 が4倍、前日は総復習に25問足す", () => {
     const d = (s: string) => new Date(`${s}T08:00:00`).getTime();
+    expect(mockOnEve("2026-12-19")).toBe(true);
+    expect(mockOnEve(EXAM)).toBe(false); // ほかの試験日は、いままでどおり前々日まで
     const per: number[] = [];
     let left = 9;
-    for (let k = 0; k < 4; k++) {
-      const q = mockQuotaLeft(left, 0, d(`2026-12-${14 + k}`), 4 - k, PLAN_MOCK_WEIGHTS["2026-12-19"]);
+    for (let k = 0; k < 5; k++) {
+      const q = mockQuotaLeft(left, 0, d(`2026-12-${14 + k}`), 5 - k, PLAN_MOCK_WEIGHTS["2026-12-19"]);
       per.push(q);
       left -= q;
     }
-    expect(per).toEqual([0, 3, 3, 3]);
-    for (const x of [11, 12, 13, 14]) expect(studyWeight("2026-12-19", d(`2026-12-${x}`))).toBe(0);
-    for (const x of [15, 16, 17]) expect(studyWeight("2026-12-19", d(`2026-12-${x}`))).toBe(3);
+    expect(per).toEqual([0, 0, 4, 4, 1]);
+    for (const x of [11, 12, 13, 14, 15]) expect(studyWeight("2026-12-19", d(`2026-12-${x}`))).toBe(0);
+    for (const x of [16, 17]) expect(studyWeight("2026-12-19", d(`2026-12-${x}`))).toBe(4);
+    expect(eveGrammarExtra("2026-12-19")).toBe(25);
+    expect(eveGrammarExtra(EXAM)).toBe(0);
     expect(studyWeight(EXAM, d("2026-12-15"))).toBe(1);
   });
 
@@ -278,13 +284,15 @@ describe("タイマー模試と文法の復習", () => {
     for (const i of w.items.filter((i) => i.deck === "deru1000" && ["m01", "m02", "m03", "m04", "m05", "m06"].includes(i.chapter))) w.answer(i.id, 1, d("10")); // 90問まちがえた
     const mon = plan("14")!;
     expect([mon.wordsOff, mon.words.left, mon.mocks.left, mon.grammar.left]).toEqual([true, 0, 0, 0]);
-    const tue = plan("15")!;
-    expect(tue.words.left).toBe(0);
-    expect(tue.mocks.left).toBe(3);
-    expect(tue.grammar.review).toHaveLength(75);
-    expect(tue.grammar.similar).toHaveLength(15);
-    const eve = plan("18")!;
-    expect([eve.phase, eve.words.left, eve.mocks.left, eve.grammar.review.length]).toEqual(["eve", 0, 0, 90]);
+    const tue = plan("15")!; // v0.24〜 12/15 も文法を解けないので0
+    expect([tue.wordsOff, tue.words.left, tue.mocks.left, tue.grammar.left]).toEqual([true, 0, 0, 0]);
+    const wed = plan("16")!;
+    expect(wed.words.left).toBe(0);
+    expect(wed.mocks.left).toBe(4);
+    expect(wed.grammar.review).toHaveLength(90); // 上限100。間違えた問題は90だけ
+    expect(wed.grammar.similar).toHaveLength(20);
+    const eve = plan("18")!; // 前日：模試が残っていれば解き、総復習は 120＋25問まで
+    expect([eve.phase, eve.words.left, eve.mocks.left, eve.grammar.review.length]).toEqual(["eve", 0, 9, 90]);
     const day = plan("19")!;
     expect([day.phase, day.words.left, day.grammar.left]).toEqual(["day", 0, PLAN_DAY_GRAMMAR]);
     expect(plan("20")).toBeNull();

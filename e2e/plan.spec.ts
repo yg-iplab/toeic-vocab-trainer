@@ -157,7 +157,7 @@ test("試験日までの計画：単語・タイマー模試・文法の復習�
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-test("v0.23〜 試験日 12/19：12/14 から単語を止めて文法だけにし、12/20 に単語が戻る", async ({ page }) => {
+test("v0.23〜 試験日 12/19：12/14 から単語を止めて文法だけにし、12/20 に単語が戻る（v0.24〜 12/15 も0・前日に模試）", async ({ page }) => {
   page.on("dialog", (d) => d.accept());
   const go = async (day: string) => {
     await page.clock.setFixedTime(new Date(`2026-12-${day}T09:00:00+09:00`));
@@ -179,8 +179,14 @@ test("v0.23〜 試験日 12/19：12/14 から単語を止めて文法だけに�
   await expect(wordButton).toBeHidden();
   await expect(card.locator(".plan-gauge")).toHaveCount(0);
 
-  // 12/15：①タイマー模試 → ②文法の復習
+  // v0.24〜 12/15 も文法を解けないので0（12/16・17・18 に分ける）
   await go("15");
+  await expect(card).toContainText("単語は 12/20 から再開します");
+  await expect(card).toContainText("✅ タイマー模試");
+  await expect(card.getByRole("button", { name: /文法の復習をやる/ })).toBeHidden();
+
+  // 12/16：①タイマー模試 → ②文法の復習
+  await go("16");
   await expect(card).toContainText("① タイマー模試");
   await expect(card).toContainText("② 文法の復習");
   await expect(wordButton).toBeHidden();
@@ -192,6 +198,14 @@ test("v0.23〜 試験日 12/19：12/14 から単語を止めて文法だけに�
   }
   await page.getByRole("button", { name: "ホームへ" }).click();
   await expect(card).toContainText("間違えた・遅かった問題 3・類題 12");
+
+  // v0.24〜 前日（12/18）：残りの模試（12/15 の分）を先に解き、そのあと総復習
+  await go("18");
+  await expect(card).toContainText("前日：ミスの総復習");
+  await expect(card.getByRole("button", { name: "テスト模試 セット2をはじめる（3問）" })).toHaveClass(/big/);
+  await expect(card).not.toContainText("今日は復習を先に");
+  await expect(card).toContainText("先にタイマー模試を解くと");
+  await page.screenshot({ path: "test-results/plan_05_eve_mock.png", fullPage: true });
 
   // 当日：文法を少しだけ
   await go("19");

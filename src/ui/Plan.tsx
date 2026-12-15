@@ -207,7 +207,7 @@ export function PlanCard({
             <p className="sub">
               全{mocks.total}セットのうち {mocks.finished}セット済み
               {mocks.next && mocks.left > 0 && `（1セット ${formatMinSec(examLimitMs(mocks.next.ids.length))}）`}
-              {mocks.next && phase !== "build" && "。今日は復習を先に"}
+              {mocks.next && phase !== "build" && mocks.left === 0 && "。今日は復習を先に"}
             </p>
             {mocks.next && (
               <button className={`btn ${mocks.left > 0 ? "big" : "ghost"}`} onClick={() => onStartExam(mocks.next!)}>
@@ -261,7 +261,9 @@ export function PlanCard({
           ? phase === "build"
             ? "1日の量は、試験の前々日までにタイマー模試が終わるように割っています。できなかった分は、次の日からに割り直します。"
             : phase === "eve"
-              ? "間違えた問題の総復習です。最後に間違えた問題から出るので、途中でやめてもかまいません。"
+              ? mocks.left > 0
+                ? "先にタイマー模試を解くと、間違えた問題も総復習に入ります。総復習は最後に間違えた問題から出るので、途中でやめてもかまいません。"
+                : "間違えた問題の総復習です。最後に間違えた問題から出るので、途中でやめてもかまいません。"
               : "間違えた問題だけを軽く。"
           : phase === "build"
           ? "1日の量は、試験の前々日までに新しい語とタイマー模試が終わるように割っています。できなかった分は、次の日からに割り直します。"

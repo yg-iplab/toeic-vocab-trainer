@@ -48,11 +48,16 @@ export const PLAN_LISTEN_STEP = 200;
  * v0.21〜 2026-12-12（土）も解く時間が無いので0、その3セットを月〜水に1つずつ（12/14〜16 は2）。
  * v0.22〜 2026-12-13（日）も進められないので0。残り9セットなら 12/14 から 3・2・2・2 で 12/17 に13セット。
  * v0.23〜 2026-12-14（月）も解けないので0。残り9セットなら 12/15〜17 に3つずつ。
+ * v0.24〜 2026-12-15（火）も文法を解けないので0。その3セットを 12/16・17・18 に1つずつ（残り9セットなら 4・4・1）。
+ * 前日（12/18）は、ここに書いたときだけ模試を出す（書いていない試験日は、いままでどおり前々日まで）。
  * また解けない日があっても、残りはこの割合で割り直す。
  * 試験日ごとに持つ（試験日を変えたら効かない）
  */
 export const PLAN_MOCK_WEIGHTS: Record<string, Record<string, number>> = {
-  "2026-12-19": { "2026-12-10": 0, "2026-12-11": 2, "2026-12-12": 0, "2026-12-13": 0, "2026-12-14": 0 },
+  "2026-12-19": {
+    "2026-12-10": 0, "2026-12-11": 2, "2026-12-12": 0, "2026-12-13": 0, "2026-12-14": 0,
+    "2026-12-15": 0, "2026-12-16": 4, "2026-12-17": 4, "2026-12-18": 1,
+  },
 };
 /**
  * ①単語と③文法の復習を日ごとにどれだけ寄せるか（重み。書いていない日は1）。
@@ -64,10 +69,16 @@ export const PLAN_MOCK_WEIGHTS: Record<string, Record<string, number>> = {
  * 金曜（12/18）は前日なので新しい語は出さない。金曜の分は、いつものミスの総復習（PLAN_EVE_WORDS まで）に入る。
  * v0.23〜 2026-12-14（月）も解けないので0。12/15〜17 は、止めた単語（PLAN_WORDS_OFF）の時間を文法に回して3
  * （1日の上限が 復習75問・類題15問。1問40秒なら約60分）。
+ * v0.24〜 2026-12-15（火）も文法を解けないので0。その3日分を 12/16・17・18 に1日分ずつ：
+ * 12/16・17 は4（復習100問・類題20問まで）、前日の 12/18 は1（間違えた問題の総復習の上限に PLAN_GRAMMAR_MAX×1＝25問を足す）。
+ * 前日の重みは「総復習に足す日数」で、書いていなければ0（いつもの総復習だけ）。
  * 試験日ごとに持つ（試験日を変えたら効かない）
  */
 export const PLAN_STUDY_WEIGHTS: Record<string, Record<string, number>> = {
-  "2026-12-19": { "2026-12-11": 0, "2026-12-12": 0, "2026-12-13": 0, "2026-12-14": 0, "2026-12-15": 3, "2026-12-16": 3, "2026-12-17": 3 },
+  "2026-12-19": {
+    "2026-12-11": 0, "2026-12-12": 0, "2026-12-13": 0, "2026-12-14": 0,
+    "2026-12-15": 0, "2026-12-16": 4, "2026-12-17": 4, "2026-12-18": 1,
+  },
 };
 /**
  * ①単語を止める最初の日（試験日→日付）。この日から試験日まで単語を出さず、文法だけにする。
@@ -183,6 +194,22 @@ export function mockQuotaLeft(
 /** 今日の①単語・③文法の重み（書いていない日は1） */
 export function studyWeight(examDate: string, now: number): number {
   return PLAN_STUDY_WEIGHTS[examDate]?.[localDay(now)] ?? 1;
+}
+
+/** 試験の前日（"YYYY-MM-DD"） */
+function dayBefore(examDate: string): string {
+  const d = new Date(`${examDate}T12:00:00`);
+  return localDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 12).getTime());
+}
+
+/** 前日にもタイマー模試を出すか（PLAN_MOCK_WEIGHTS に前日を書き、重みが0より大きいときだけ） */
+export function mockOnEve(examDate: string): boolean {
+  return (PLAN_MOCK_WEIGHTS[examDate]?.[dayBefore(examDate)] ?? 0) > 0;
+}
+
+/** 前日の文法の総復習に足す問題数（PLAN_STUDY_WEIGHTS の前日の重み × PLAN_GRAMMAR_MAX。書いていなければ0） */
+export function eveGrammarExtra(examDate: string): number {
+  return Math.round(PLAN_GRAMMAR_MAX * (PLAN_STUDY_WEIGHTS[examDate]?.[dayBefore(examDate)] ?? 0));
 }
 
 /** 今日は①単語を止めているか */
@@ -302,7 +329,8 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
     total: sets.length,
     finished: sets.length - openSets.length,
     doneToday: setsToday,
-    left: mockQuotaLeft(openSets.length, setsToday, a.now, newDays, PLAN_MOCK_WEIGHTS[a.examDate]),
+    // 模試を進める日：ふだんは前々日まで。前日にも出すと決めた試験日は前日まで
+    left: mockQuotaLeft(openSets.length, setsToday, a.now, newDays + (mockOnEve(a.examDate) ? 1 : 0), PLAN_MOCK_WEIGHTS[a.examDate]),
     next: openSets[0],
   };
 
@@ -314,7 +342,7 @@ export function buildExamPlan(a: PlanArgs): ExamPlan | null {
   const deruDone = deru.reduce((n, i) => n + (seen.get(i.id)?.today ?? []).filter((l) => l.mode === "daily").length, 0);
   const similarDone = deru.filter((i) => seen.get(i.id)?.firstDay === today && seen.get(i.id)?.firstMode === "daily").length;
   const wrongLast = (i: Item) => Number(seen.get(i.id)?.last?.correct === false);
-  const grammarMax = phase === "eve" ? PLAN_EVE_GRAMMAR : phase === "day" ? PLAN_DAY_GRAMMAR : Math.round(PLAN_GRAMMAR_MAX * sw);
+  const grammarMax = phase === "eve" ? PLAN_EVE_GRAMMAR + eveGrammarExtra(a.examDate) : phase === "day" ? PLAN_DAY_GRAMMAR : Math.round(PLAN_GRAMMAR_MAX * sw);
   const deruReview =
     phase === "day" && !wordsOff
       ? []
