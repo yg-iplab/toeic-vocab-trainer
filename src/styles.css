@@ -1728,3 +1728,101 @@ h3.mini {
   font-size: 0.78rem;
   margin: 4px 0;
 }
+
+/* 基礎固めコース・実力試し（v0.25） */
+.course-progress {
+  margin: 0 0 6px;
+}
+
+.course-progress .sub {
+  margin: 2px 0;
+}
+
+.card p.trial-today,
+.card p.chapter-start {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 0.92rem;
+}
+
+.card p.chapter-start .link {
+  margin-left: 4px;
+}
+
+.trial-list {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
+}
+
+.trial-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.trial-list li.next .trial-name {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.trial-list li.done {
+  color: var(--muted);
+}
+
+.trial-date {
+  font-variant-numeric: tabular-nums;
+}
+
+.trial-date small {
+  display: block;
+  color: var(--muted);
+}
+
+.pace-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 4px 0 8px;
+  font-size: 0.85rem;
+}
+
+.pace-table th,
+.pace-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.pace-table td small {
+  display: block;
+  color: var(--muted);
+}
+
+.pace-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.trial-edit {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
+}
+
+.trial-edit li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 0;
+}
+
+.trial-edit input {
+  min-width: 0;
+}

@@ -19,6 +19,7 @@ import { formatDateTime, formatDayJa, localDay } from "../lib/date";
 import type { MockKind } from "../types";
 import { TopBar } from "./components";
 import { targetText } from "./Exam";
+import { courseState } from "../srs/course";
 import { BandTable, paceText, part5Text, PctRow, useDeckPace, useDeckProgress, usePart5, vocabLevelText } from "./Progress";
 import type { Store } from "./store";
 
@@ -176,11 +177,11 @@ export function Score({ store, onBack }: { store: Store; onBack: () => void }) {
         <h3 className="mini">単語の本編（{kinfre.total}語）</h3>
         <PctRow label="解いた" value={kinfre.solved} total={kinfre.total} />
         <PctRow label="定着" value={kinfre.known} total={kinfre.total} tone="known" />
-        {kinfre.total > 0 && <p className="pace">📅 {paceText(kinfrePace, "語", store.settings.examDate)}</p>}
+        {kinfre.total > 0 && <p className="pace">📅 {paceText(kinfrePace, "語", store.settings.examDate, courseState(store.settings, Date.now()) !== null)}</p>}
         <h3 className="mini">文法（{deru.total}問）</h3>
         <PctRow label="解いた" value={deru.solved} total={deru.total} />
         <PctRow label="定着" value={deru.known} total={deru.total} tone="known" />
-        {deru.total > 0 && <p className="pace">📅 {paceText(deruPace, "問", store.settings.examDate)}</p>}
+        {deru.total > 0 && <p className="pace">📅 {paceText(deruPace, "問", store.settings.examDate, courseState(store.settings, Date.now()) !== null)}</p>}
         <p className="hint">範囲ごとの表は、ホームで教材を切り替えると出ます。ペースは、直近7日に初めて解いた数の1日平均（使い始めて7日未満なら、その日数で割る）。</p>
       </section>
 
@@ -273,7 +274,13 @@ function MockForm({ store, onDone }: { store: Store; onDone: () => void }) {
       </label>
       <label>
         回の名前
-        <input type="text" value={label} placeholder="例：公式12 T1" onChange={(e) => setLabel(e.target.value)} />
+        <input type="text" value={label} placeholder="例：公式12 T1" list="trial-labels" onChange={(e) => setLabel(e.target.value)} />
+        {/* v0.25〜 実力試しの回の名前を選べるように（同じ名前で入れると、ホームの実力試しが ✅ になる） */}
+        <datalist id="trial-labels">
+          {(store.settings.trials ?? []).map((t) => (
+            <option key={t.label} value={t.label} />
+          ))}
+        </datalist>
       </label>
       <fieldset className="score-pair">
         <legend>L（リスニング）</legend>

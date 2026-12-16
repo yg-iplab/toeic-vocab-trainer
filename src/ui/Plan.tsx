@@ -32,7 +32,7 @@ export function planGauges(items: Item[], logs: ReviewLog[]): PlanGauge[] {
 }
 
 /** 新しい本編の語の呼び方（全部同じレベルなら「730点レベル」） */
-function mainLabel(list: Item[]): string {
+export function mainLabel(list: Item[]): string {
   const levels = new Set(list.map((i) => (i.deck === "kinfre" ? levelScore(i) : undefined)));
   const [only] = levels;
   return levels.size === 1 && only ? `${only}点レベル` : "本編の新しい語";
@@ -45,10 +45,10 @@ function wordsBackDay(examDate: string): string {
   return `${next.getMonth() + 1}/${next.getDate()}`;
 }
 
-const about = (sec: number) => `約${Math.max(1, Math.round(sec / 60))}分`;
+export const about = (sec: number) => `約${Math.max(1, Math.round(sec / 60))}分`;
 
 /** 1段（見出し・進み具合・説明・ボタン） */
-function Step({
+export function Step({
   no,
   title,
   done,

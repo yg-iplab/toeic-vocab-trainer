@@ -1,16 +1,18 @@
 // ホーム画面（上で「単語」「文法」を切り替える。記録は1つのまま）
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { KINFRE_DATA_VERSION, staleKinfreCount, staleSuppCount, SUPP_DATA_VERSION, versionLabel } from "../data/dataVersion";
 import { saveSettings } from "../data/db";
 import { formatDuration, studyTimeSummary } from "../data/pace";
 import { dayStats, logsOfDeck, newIntroducedOn, unit } from "../data/stats";
 import { daysUntil, formatDayJa, localDay, streakDays } from "../lib/date";
+import { nextTrial, trialRows, type CoursePlan, type CourseState } from "../srs/course";
 import type { ExamPlan } from "../srs/plan";
 import { dailyLeft, poolOf } from "../srs/session";
 import type { MockSet } from "../data/exam";
 import { deckSettings, type Deck, type KinfreFormat, type Round } from "../types";
 import { BackupPlaceHint, ProgressBar } from "./components";
 import { ExamCard } from "./Exam";
+import { CourseCard, PauseCard, TrialCard } from "./Course";
 import { PlanCard } from "./Plan";
 import { DeckProgressCard, ScoreSummaryCard } from "./Progress";
 import { backupDoneMessage, type BackupDone } from "./Settings";
@@ -23,6 +25,9 @@ export const DECK_LABEL: Record<Deck, string> = { kinfre: "単語", deru1000: "�
 export function Home({
   store,
   plan,
+  course,
+  courseState,
+  onCourseExtra,
   onPlan,
   onPlanExtra,
   activeRound,
@@ -40,6 +45,9 @@ export function Home({
 }: {
   store: Store;
   plan: ExamPlan | null; // 試験日までの計画（v0.15〜。null なら教材ごとの今日の学習）
+  course: CoursePlan | null; // v0.25〜 基礎固めコース（コースの開始日から）
+  courseState: CourseState | null; // v0.25〜 pause＝お休みの期間、course＝コース中
+  onCourseExtra: (step: "words" | "grammar") => void;
   onPlan: (step: "words" | "grammar") => void;
   onPlanExtra: () => void;
   activeRound?: Round;
@@ -98,12 +106,29 @@ export function Home({
     await store.reload();
   };
 
+  // v0.25〜 実力試しの予定（コースを使っているときだけ）。試験日を過ぎたら、いちばん上に次の実力試しを出す
+  const trials = useMemo(
+    () => (settings.course ? trialRows(settings.trials, store.mocks, settings.coursePause || settings.courseStart) : []),
+    [settings.course, settings.trials, settings.coursePause, settings.courseStart, store.mocks],
+  );
+  const next = nextTrial(trials);
+  const guided = courseState !== null; // お休み・コースのあいだは、教材ごとの今日の学習を出さない
+
   return (
     <div className="screen home">
-      <section className="card exam">
-        <p className="exam-label">TOEIC {formatDayJa(settings.examDate)}</p>
-        <p className="exam-days">{daysLeft > 0 ? <>あと <b>{daysLeft}</b> 日</> : daysLeft === 0 ? "今日が本番" : "試験日を過ぎています"}</p>
-      </section>
+      {daysLeft < 0 && next ? (
+        <section className="card exam">
+          <p className="exam-label">
+            次の実力試し：{next.trial.label}・{formatDayJa(next.date)}
+          </p>
+          <p className="exam-days">{daysUntil(next.date, now) > 0 ? <>あと <b>{daysUntil(next.date, now)}</b> 日</> : daysUntil(next.date, now) === 0 ? "今日が実力試し" : "予定の日を過ぎています"}</p>
+        </section>
+      ) : (
+        <section className="card exam">
+          <p className="exam-label">TOEIC {formatDayJa(settings.examDate)}</p>
+          <p className="exam-days">{daysLeft > 0 ? <>あと <b>{daysLeft}</b> 日</> : daysLeft === 0 ? "今日が本番" : "試験日を過ぎています"}</p>
+        </section>
+      )}
 
       {!standalone && (
         <section className="card notice">
@@ -157,6 +182,23 @@ export function Home({
         </section>
       )}
 
+      {courseState === "pause" && <PauseCard store={store} />}
+
+      {course && store.items.length > 0 && (
+        <CourseCard
+          store={store}
+          course={course}
+          onWords={() => onPlan("words")}
+          onGrammar={() => onPlan("grammar")}
+          onWordsExtra={() => onCourseExtra("words")}
+          onGrammarExtra={() => onCourseExtra("grammar")}
+          onStartExam={onStartExam}
+          onFormat={(format) => update({ format })}
+        />
+      )}
+
+      {guided && <TrialCard rows={trials} onOpenScore={onOpenScore} />}
+
       {plan && store.items.length > 0 && (
         <PlanCard
           store={store}
@@ -194,7 +236,7 @@ export function Home({
         </section>
       ) : (
         <>
-          {!plan && (
+          {!plan && !guided && (
             <section className={`card ${doneToday ? "done-today" : ""}`}>
               <h2>今日の学習</h2>
               <p className="kpi">
@@ -242,6 +284,7 @@ export function Home({
           <section className="card">
             <h2>周回</h2>
             {plan && <p className="sub">試験日までは、上の「今日の学習」だけで足ります。周回は、範囲を決めて回したい日に。</p>}
+            {course && <p className="sub">基礎固めは、上の「今日の学習」だけで足ります。周回は、範囲を決めて回したい日に。</p>}
             {activeRound ? (
               <>
                 <p className="round-label">{activeRound.label}</p>

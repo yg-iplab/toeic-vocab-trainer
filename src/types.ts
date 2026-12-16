@@ -217,7 +217,25 @@ export type Settings = {
   autoPlayExample: boolean; // 単語の答えを出したときに、例文を読み上げる（v0.13〜。公式音声が無ければ合成）
   // バックアップの保存先。アプリからは保存先を選べない（共有の画面で選ぶ）ので、書き出すたびにこの場所を案内する
   backupPlace: string;
+  // v0.25〜 基礎固めコース（srs/course.ts）。コースの開始日から、単語と文法を本の順に1からもう一度通す（記録は消さない）
+  course: boolean;
+  coursePause: string; // YYYY-MM-DD。この日からコースの開始日の前日まで、アプリの演習を休む（公式問題集に集中する期間）
+  courseStart: string; // YYYY-MM-DD
+  trials: Trial[]; // 実力試し（公式問題集を2時間通しで解く予定。前の回から1か月以上あける）
 };
+
+/** 実力試しの1回（v0.25〜）。終わったかどうかは「いまの実力の目安」に入れた点（同じ回の名前）で見る */
+export type Trial = { label: string; date: string };
+
+/**
+ * 実力試しの予定の既定（2026-12-16 AI提案。設定で変えられる）
+ * 公式13 TEST2 → 公式12 TEST1 → 公式12 TEST2 を5週ずつあける。公式12 TEST1 は 11/24 に途中まで解いたので、記憶が薄れるように後ろへ
+ */
+export const DEFAULT_TRIALS: Trial[] = [
+  { label: "公式13 TEST2", date: "2027-02-06" },
+  { label: "公式12 TEST1", date: "2027-03-13" },
+  { label: "公式12 TEST2", date: "2027-04-17" },
+];
 
 /** 模試・IPの種類（v0.10〜） */
 export type MockKind = "official" | "ip" | "other";
@@ -263,6 +281,10 @@ export const DEFAULT_SETTINGS: Settings = {
   autoPlayWord: true,
   autoPlayExample: true,
   backupPlace: DEFAULT_BACKUP_PLACE,
+  course: true,
+  coursePause: "2026-12-16",
+  courseStart: "2026-12-21",
+  trials: DEFAULT_TRIALS,
 };
 
 /** 教材ごとに分かれている設定を取り出す */

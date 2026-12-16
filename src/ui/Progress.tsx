@@ -2,6 +2,7 @@
 import { useMemo } from "react";
 import { latestFullOfficial, rangeText, totalRange } from "../data/mocks";
 import { dayDiff, deckPace, type Pace } from "../data/pace";
+import { courseState } from "../srs/course";
 import { deckProgress, part5Estimate, pct, suppProgress, vocabLevel, type Band, type DeckProgress, type Part5Estimate } from "../data/progress";
 import { logsOfDeck } from "../data/stats";
 import { formatDayJa } from "../lib/date";
@@ -104,12 +105,13 @@ export function useDeckPace(store: Store, deck: Deck, p: DeckProgress): Pace {
   );
 }
 
-/** 試験日までのペースの一言（v0.11〜） */
-export function paceText(pace: Pace, unit: string, examDate: string): string {
+/** 試験日までのペースの一言（v0.11〜）。v0.25〜 基礎固めコースのお休み・コースのあいだは試験日とくらべない */
+export function paceText(pace: Pace, unit: string, examDate: string, course = false): string {
   if (pace.unsolved === 0) return "全部解きました。";
   // 10以上は整数で（「約38.6語」は読みにくい）。10未満は小数1桁まで
   const per = pace.perDay >= 10 ? Math.round(pace.perDay) : pace.perDay;
   const head = pace.perDay > 0 ? `直近${pace.days}日は1日 約${per}${unit}。` : `直近${pace.days}日に初めて解いた${unit === "語" ? "語" : "問題"}はありません。`;
+  if (course) return `${head}まだ解いていない${unit === "語" ? "語" : "問題"} ${pace.unsolved}${unit}（コースの第1周の見込みは「今日の学習」に）。`;
   if (pace.daysLeft === 0) return `${head}試験日です。`;
   if (pace.finishDay && dayDiff(pace.finishDay, examDate) >= 1) {
     return `${head}このままなら ${formatDayJa(pace.finishDay)} に全部解き終わります（残り ${pace.unsolved}${unit}）。`;
@@ -151,7 +153,7 @@ export function DeckProgressCard({ store, deck }: { store: Store; deck: Deck }) 
         {u}・定着 {p.known}
         {u}
       </p>
-      <p className="pace">📅 {paceText(pace, u, store.settings.examDate)}</p>
+      <p className="pace">📅 {paceText(pace, u, store.settings.examDate, courseState(store.settings, Date.now()) !== null)}</p>
       {p.bands.length > 1 && <GaugeList bands={p.bands} />}
       {supp && supp.total > 0 && (
         <>

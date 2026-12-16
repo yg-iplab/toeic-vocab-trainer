@@ -23,7 +23,9 @@ import { parseMaterialFile } from "../data/parseFile";
 import { ensurePersisted, isStandalone, type PersistState } from "../data/persist";
 import { recordCounts, resetRecords, type RecordCount } from "../data/reset";
 import { formatDateTime, localDay } from "../lib/date";
-import { DEFAULT_BACKUP_PLACE, type ChapterInfo, type Deck, type Item, type Settings as SettingsT, type TipsDoc } from "../types";
+import { addMonths } from "../data/pace";
+import { DEFAULT_BACKUP_PLACE, DEFAULT_TRIALS, type ChapterInfo, type Deck, type Item, type Settings as SettingsT, type TipsDoc, type Trial } from "../types";
+import { CoursePaceTable } from "./Course";
 import { BackupPlaceHint, TopBar } from "./components";
 import type { Store } from "./store";
 
@@ -603,11 +605,13 @@ export function Settings({ store }: { store: Store }) {
         </label>
       </section>
 
+      <CourseSettings s={s} update={update} />
+
       <section className="card form">
         <h2>学習の設定（共通）</h2>
         <label className="check">
           <input type="checkbox" checked={s.examPlan} onChange={(e) => update({ examPlan: e.target.checked })} />
-          試験日までの計画で「今日の学習」を組む
+          試験日までの計画で「今日の学習」を組む（基礎固めコースのお休み・コースのあいだは使いません）
         </label>
         <p className="sub">
           単語（Supplement・Column と 730点レベルまでの本編。新しい語と復習）・タイマー模試・文法の復習を、試験日までの残りの日数で1日の量に割ります。オンのあいだ、上の「新しい語・問題（1日）」「開始番号」「Supplement も入れる」と下の「ミス・復習の割合」は使いません。試験日を過ぎると、教材ごとの今日の学習に戻ります。
@@ -650,7 +654,59 @@ export function Settings({ store }: { store: Store }) {
         />
         <p className="sub">🔊 のボタンは、公式音声を読み込んだ語・問題では公式音声（「公式」）、それ以外は端末の読み上げ機能（「合成」）で鳴ります。速さは公式と合成で別々に決められます。iPhone で鳴らないときは、マナーモード（消音）を切ってください。</p>
       </section>
-      <p className="footer-note">TOEIC単語・文法トレーナー v0.24（個人用の非公式ツール）・教材データはこの端末の中だけにあります</p>
+      <p className="footer-note">TOEIC単語・文法トレーナー v0.25（個人用の非公式ツール）・教材データはこの端末の中だけにあります</p>
     </div>
   );
+}
+
+/** v0.25〜 基礎固めコースと実力試しの予定 */
+function CourseSettings({ s, update }: { s: SettingsT; update: (patch: Partial<SettingsT>) => Promise<void> }) {
+  const trials = s.trials ?? DEFAULT_TRIALS;
+  const setTrial = (k: number, patch: Partial<Trial>) => update({ trials: trials.map((t, i) => (i === k ? { ...t, ...patch } : t)) });
+  const last = trials[trials.length - 1];
+  return (
+    <section className="card form course-settings">
+      <h2>基礎固めコース・実力試し</h2>
+      <label className="check">
+        <input type="checkbox" checked={s.course} onChange={(e) => update({ course: e.target.checked })} />
+        基礎固めコースで「今日の学習」を組む
+      </label>
+      <p className="sub">
+        開始日から、単語（730点レベルまで → Supplement・Column → 860点・990点）と文法（第1章〜第7章 → タイマー模試13セット）を、本の順に1からもう一度通します。これまでの記録は消しません。1日の量は期間ごとに決まっていて、できなかった日の分は足しません。日曜と実力試しの日は、新しいものを出さずにその週のミスの総復習です。
+      </p>
+      <label>
+        アプリを休む最初の日（公式問題集に集中する期間）
+        <input type="date" value={s.coursePause} onChange={(e) => update({ coursePause: e.target.value })} />
+      </label>
+      <label>
+        コースの開始日
+        <input type="date" value={s.courseStart} onChange={(e) => e.target.value && update({ courseStart: e.target.value })} />
+      </label>
+      <CoursePaceTable />
+      <h3>実力試しの予定</h3>
+      <p className="sub">公式問題集を本番と同じ2時間通しで。前の回から1か月以上あけます（前の回が遅れたら、ホームの日付も自動で後ろへ）。終わったかどうかは「いまの実力の目安」に入れた点の、回の名前で見ます。</p>
+      <ol className="trial-edit">
+        {trials.map((t, k) => (
+          <li key={k}>
+            <input type="text" aria-label={`実力試し${k + 1}の回の名前`} value={t.label} onChange={(e) => setTrial(k, { label: e.target.value })} />
+            <input type="date" aria-label={`実力試し${k + 1}の日付`} value={t.date} onChange={(e) => e.target.value && setTrial(k, { date: e.target.value })} />
+            <button className="icon-btn" aria-label={`実力試し${k + 1}を消す`} onClick={() => update({ trials: trials.filter((_, i) => i !== k) })}>
+              ✕
+            </button>
+          </li>
+        ))}
+      </ol>
+      <button
+        className="btn ghost small"
+        onClick={() => update({ trials: [...trials, { label: "", date: last ? addMonthsDay(last.date) : localDay(Date.now()) }] })}
+      >
+        回を足す
+      </button>
+    </section>
+  );
+}
+
+/** 1か月後（足した回の日付の初めの値） */
+function addMonthsDay(day: string): string {
+  return addMonths(day, 1);
 }

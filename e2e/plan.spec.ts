@@ -61,6 +61,9 @@ function dayAfter(n: number): string {
 
 async function setExamDate(page: Page, days: number) {
   await page.getByRole("button", { name: "設定", exact: true }).click();
+  // v0.25〜 基礎固めコースのお休み・コースの日付に当たると試験日までの計画が出ないので、このテストではコースを切る
+  const course = page.getByLabel("基礎固めコースで「今日の学習」を組む");
+  if (await course.isChecked()) await course.click();
   await page.getByLabel("試験日", { exact: true }).fill(dayAfter(days));
   await page.getByRole("button", { name: "ホーム", exact: true }).click();
 }
@@ -167,6 +170,8 @@ test("v0.23〜 試験日 12/19：12/14 から単語を止めて文法だけに�
   await page.goto("./");
   await page.getByRole("button", { name: "設定", exact: true }).click();
   await expect(page.getByLabel("試験日", { exact: true })).toHaveValue("2026-12-19");
+  // v0.25〜 既定では 12/16 から基礎固めコースのお休みになる（course.spec.ts）。ここでは試験日までの計画を確かめるので切る
+  await page.getByLabel("基礎固めコースで「今日の学習」を組む").click();
   await page.locator("label", { hasText: "教材データを読み込む" }).locator("input[type=file]").setInputFiles(FILES);
   await expect(page.getByText("58語を読み込みました")).toBeVisible();
   await page.getByRole("button", { name: "ホーム", exact: true }).click();

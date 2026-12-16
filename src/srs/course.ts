@@ -1,0 +1,398 @@
+// 基礎固めコース（v0.25〜）：コースの開始日から、単語と文法を本の順に1からもう一度通す
+// - 単語：600点 → 730点 → Supplement・Column → 860点 → 990点 の順に、1日の決まった数だけ「コースで初めて出す語」を出し、
+//   コースで出した語の復習（時期が来た語を、いま忘れていそうな順に上限まで）と、今日間違えた語のもう1回
+// - 文法：第1章〜第7章の問題を本の順に1日の決まった数だけ。章に入る日は先に解き方を読む。章が終わったらタイマー模試を1日1セット。
+//   間違えた・遅かった問題の解き直し
+// - 1日の量は期間ごとに決まった数（COURSE_PACES）。やらなかった日の分を次の日に足さない（終わる日が後ろへずれるだけ）
+// - 日曜と実力試しの日は、新しい語・問題を出さず、その週のミスの総復習だけ
+// - 記録は消さない。コースの前に解いた語も、コースの順番が来たら「コースで初めて」として出す（すぐ答えられれば早く進む）
+import type { FSRS } from "ts-fsrs";
+import { examRuns, mockSets } from "../data/exam";
+import { visibleMocks } from "../data/mocks";
+import { addDays, addMonths, dayDiff } from "../data/pace";
+import { localDay } from "../lib/date";
+import { shuffle, type Rng } from "../lib/random";
+import type { CardState, ChapterInfo, DeruItem, Item, KinfreItem, MockScore, Question, ReviewLog, Settings, Trial } from "../types";
+import { levelScore, PLAN_LEVEL_MAX, PLAN_SUPP_ORDER, type MockPlan, type WordPlan } from "./plan";
+import { retrievability } from "./scheduler";
+import { isMockChapter, makeQuestion } from "./session";
+
+/** 期間ごとの1日の量（新しく出す数）。from の日から次の期間の前日まで */
+export type CoursePace = { from: string; words: number; grammar: number; minutes: number; note: string };
+
+/**
+ * 2026-12-16 決定の週の勉強時間（career-ip 学習計画 5-3）に合わせた、アプリの1日の量。
+ * TOEIC の時間の半分弱をアプリに、残りを公式問題集の読み込みに回す。1語25〜30秒・1問45秒ほど（12/1〜12/7 の記録）
+ */
+export const COURSE_PACES: CoursePace[] = [
+  { from: "2026-12-21", words: 20, grammar: 10, minutes: 40, note: "TOEICは週12h・平日1.5h" },
+  { from: "2027-02-06", words: 30, grammar: 15, minutes: 55, note: "TOEICは週18h・平日2h" },
+  { from: "2027-04-01", words: 15, grammar: 8, minutes: 30, note: "入社直後・週10h・平日1h" },
+  { from: "2027-05-01", words: 25, grammar: 12, minutes: 45, note: "TOEICは週17h・平日2h" },
+];
+/** 復習の上限＝その日の新しい数 × これ（単語・文法） */
+export const COURSE_WORD_REVIEW_RATE = 1.5;
+export const COURSE_GRAMMAR_REVIEW_RATE = 1;
+/** 総復習の日（日曜・実力試しの日）の復習の上限は、いつもの上限 × これ */
+export const COURSE_REST_REVIEW_RATE = 2;
+/** 新しいものを出さない曜日（0＝日曜） */
+export const COURSE_REST_DOW = 0;
+/** タイマー模試（章が全部終わってから）：1日のセット数 */
+export const COURSE_MOCKS_PER_DAY = 1;
+/** 「もう少し進める」で足す数 */
+export const COURSE_EXTRA = { words: 10, grammar: 5 };
+/** 「この週のミス」を見る日数 */
+export const COURSE_WEEK_DAYS = 7;
+
+export type CourseState = "pause" | "course";
+
+/** 今日はコースのどの期間か（null＝コースを使わない／まだ休みの前） */
+export function courseState(s: Pick<Settings, "course" | "coursePause" | "courseStart">, now: number): CourseState | null {
+  if (!s.course) return null;
+  const today = localDay(now);
+  if (today >= s.courseStart) return "course";
+  if (s.coursePause && today >= s.coursePause) return "pause";
+  return null;
+}
+
+/** その日の1日の量 */
+export function paceOn(day: string): CoursePace {
+  let p = COURSE_PACES[0];
+  for (const x of COURSE_PACES) if (x.from <= day) p = x;
+  return p;
+}
+
+// ---- 実力試し ----
+
+/** 回の名前をくらべる形に（空白・全角・「TEST」「テスト」「T」の書き方のちがいをそろえる） */
+export function trialKey(label: string): string {
+  return label
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/test|テスト/g, "t");
+}
+
+export type TrialRow = {
+  trial: Trial;
+  date: string; // 解く日（予定と、前の回から1か月以上あける決まりの遅いほう）
+  doneOn?: string; // 点を入れた日
+  shifted: boolean; // 前の回がずれたので、予定より後ろになった
+};
+
+/**
+ * 実力試しの予定と結果。点（公式問題集・そのほか）を、同じ回の名前で、コースの休みの日以降に入れたら終わり。
+ * 前の回（終わっていればその日、まだなら解く日）から1か月以上あける
+ */
+export function trialRows(trials: Trial[], mocks: MockScore[], since: string): TrialRow[] {
+  const done = new Map<string, string>();
+  for (const m of visibleMocks(mocks)) {
+    if (m.kind === "ip" || m.date < since) continue;
+    const k = trialKey(m.label);
+    if (!done.has(k) || m.date < done.get(k)!) done.set(k, m.date);
+  }
+  const rows: TrialRow[] = [];
+  let prev: string | undefined;
+  for (const t of trials.filter((t) => t.label.trim() && t.date)) {
+    const earliest = prev ? addMonths(prev, 1) : t.date;
+    const date = earliest > t.date ? earliest : t.date;
+    const doneOn = done.get(trialKey(t.label));
+    rows.push({ trial: t, date, doneOn, shifted: date !== t.date });
+    prev = doneOn ?? date;
+  }
+  return rows;
+}
+
+/** 次に解く回（全部終わっていれば undefined） */
+export function nextTrial(rows: TrialRow[]): TrialRow | undefined {
+  return rows.find((r) => !r.doneOn);
+}
+
+// ---- 1日の組み立て ----
+
+export type CourseDay = "study" | "rest" | "trial";
+
+export type CourseGrammar = {
+  review: Item[]; // 間違えた・遅かった問題の解き直し
+  fresh: Item[]; // 今日まだ出す、コースで初めての問題（本の順）
+  done: number; // 今日答えた数（タイマー模試を除く）
+  left: number;
+};
+
+export type CourseProgress = { done: number; total: number };
+
+export type CoursePlan = {
+  day: CourseDay;
+  trialToday?: TrialRow;
+  pace: CoursePace;
+  dayNo: number; // コースの何日目か（1〜）
+  words: WordPlan; // main＝今日まだ出す、コースで初めての語（本の順）。supp は使わない
+  grammar: CourseGrammar;
+  mocks: MockPlan; // 章が全部終わってから
+  startsChapter?: { key: string; label: string; order: number }; // 今日から入る章（先に解き方を読む）
+  progress: { words: CourseProgress; grammar: CourseProgress; mocks: CourseProgress };
+  finish: { words?: string; grammar?: string }; // 第1周が終わる見込みの日（いまの量のまま）
+  trials: TrialRow[];
+};
+
+export type CourseArgs = {
+  items: Item[];
+  cards: Map<string, CardState>;
+  logs: ReviewLog[];
+  chapters: Map<string, ChapterInfo>;
+  mocks: MockScore[];
+  settings: Pick<Settings, "courseStart" | "coursePause" | "trials">;
+  now: number;
+  scheduler: FSRS;
+};
+
+const suppRank = (i: KinfreItem) => {
+  const k = PLAN_SUPP_ORDER.indexOf(i.part);
+  return k < 0 ? PLAN_SUPP_ORDER.length : k;
+};
+
+/** コースで単語を出す順：730点レベルまでの本編 → Supplement・Column（PLAN_SUPP_ORDER）→ 860点より上の本編 */
+export function courseWordOrder(items: Item[]): KinfreItem[] {
+  const words = items.filter((i): i is KinfreItem => i.deck === "kinfre");
+  const group = (i: KinfreItem) => (i.part !== "main" ? 1 : (levelScore(i) ?? 0) <= PLAN_LEVEL_MAX ? 0 : 2);
+  return words.sort((a, b) => group(a) - group(b) || (a.part !== "main" && b.part !== "main" ? suppRank(a) - suppRank(b) : 0) || a.order - b.order);
+}
+
+/** コースで文法を出す順：章の問題（模試セットを除く）を本の順に */
+export function courseGrammarOrder(items: Item[]): DeruItem[] {
+  return items.filter((i): i is DeruItem => i.deck === "deru1000" && !isMockChapter(i.chapter)).sort((a, b) => a.order - b.order);
+}
+
+/** その日は何の日か（実力試しの日 → 日曜 → ふつう） */
+export function courseDayKind(day: string, rows: TrialRow[]): { kind: CourseDay; trial?: TrialRow } {
+  const trial = rows.find((r) => r.date === day && (!r.doneOn || r.doneOn === day));
+  if (trial) return { kind: "trial", trial };
+  const [y, m, d] = day.split("-").map(Number);
+  return { kind: new Date(y, m - 1, d).getDay() === COURSE_REST_DOW ? "rest" : "study" };
+}
+
+/**
+ * いまの量のまま進めたら、第1周がいつ終わるか（今日の残りを今日に、そのあとは学習日ごとに1日の量ずつ）。
+ * 文法は章の問題のあとにタイマー模試（1日1セット）
+ */
+export function courseFinish(
+  today: string,
+  left: { words: number; grammar: number; mocks: number },
+  todayLeft: { words: number; grammar: number; mocks: number },
+  rows: TrialRow[],
+): { words?: string; grammar?: string } {
+  let w = left.words - todayLeft.words;
+  let g = left.grammar - todayLeft.grammar;
+  let m = left.mocks - todayLeft.mocks;
+  const hasW = left.words > 0;
+  const hasG = left.grammar + left.mocks > 0;
+  const out: { words?: string; grammar?: string } = {};
+  if (hasW && w <= 0) out.words = today;
+  if (hasG && g <= 0 && m <= 0) out.grammar = today;
+  for (let k = 1; k <= 730; k++) {
+    if ((!hasW || out.words) && (!hasG || out.grammar)) break;
+    const day = addDays(today, k);
+    if (courseDayKind(day, rows).kind !== "study") continue;
+    const p = paceOn(day);
+    if (w > 0) {
+      w -= p.words;
+      if (w <= 0) out.words = day;
+    }
+    if (g > 0) g -= p.grammar;
+    else if (m > 0) m -= COURSE_MOCKS_PER_DAY;
+    if (hasG && !out.grammar && g <= 0 && m <= 0) out.grammar = day;
+  }
+  return out;
+}
+
+/** その日の終わり（次の日の0時の1ミリ秒前） */
+function endOfDay(now: number): number {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - 1;
+}
+
+export function buildCoursePlan(a: CourseArgs): CoursePlan {
+  const today = localDay(a.now);
+  const start = a.settings.courseStart;
+  const todayEnd = endOfDay(a.now);
+  const rows = trialRows(a.settings.trials, a.mocks, a.settings.coursePause || start);
+  const { kind: day, trial: trialToday } = courseDayKind(today, rows);
+  const pace = paceOn(today);
+  const studyDay = day === "study";
+  const restRate = studyDay ? 1 : COURSE_REST_REVIEW_RATE;
+  const weekFrom = addDays(today, -(COURSE_WEEK_DAYS - 1));
+
+  // コースが始まってからの回答（その場のもう一度を除く）を、問題ごとに
+  type Seen = { first: string; last: ReviewLog; today: ReviewLog[]; weekMiss: boolean };
+  const seen = new Map<string, Seen>();
+  for (const l of a.logs.slice().sort((x, y) => x.ts - y.ts)) {
+    if (l.retry || l.day < start) continue;
+    const s = seen.get(l.id) ?? { first: l.day, last: l, today: [], weekMiss: false };
+    s.last = l;
+    if (l.day === today) s.today.push(l);
+    if (!l.correct && l.day >= weekFrom) s.weekMiss = true;
+    seen.set(l.id, s);
+  }
+  const r = new Map<string, number>();
+  const rAt = (id: string) => {
+    let v = r.get(id);
+    if (v === undefined) r.set(id, (v = retrievability(a.cards.get(id), a.now, a.scheduler)));
+    return v;
+  };
+  // いま忘れていそうな順
+  const weakFirst = (x: Item, y: Item) => rAt(x.id) - rAt(y.id) || x.order - y.order;
+  const introducedBefore = (i: Item) => {
+    const s = seen.get(i.id);
+    return s !== undefined && s.first < today;
+  };
+  const answeredToday = (i: Item) => (seen.get(i.id)?.today.length ?? 0) > 0;
+
+  // ---- 単語 ----
+  const wordOrder = courseWordOrder(a.items);
+  const wordsNew = wordOrder.filter((i) => !seen.has(i.id));
+  const wordsNewToday = wordOrder.filter((i) => seen.get(i.id)?.first === today).length;
+  const wordsReviewedToday = wordOrder.filter((i) => introducedBefore(i) && answeredToday(i)).length;
+  const wordNewCap = studyDay ? pace.words : 0;
+  const wordReviewCap = Math.round(pace.words * COURSE_WORD_REVIEW_RATE * restRate);
+  const freshWords = wordsNew.slice(0, Math.max(0, wordNewCap - wordsNewToday));
+  const wordReview = wordOrder
+    .filter((i) => {
+      if (!introducedBefore(i) || answeredToday(i)) return false;
+      const c = a.cards.get(i.id);
+      return (c !== undefined && c.due <= todayEnd) || (!studyDay && seen.get(i.id)!.weekMiss);
+    })
+    .sort(weakFirst)
+    .slice(0, Math.max(0, wordReviewCap - wordsReviewedToday));
+  const again = wordOrder.filter((i) => {
+    const t = seen.get(i.id)?.today ?? [];
+    return t.length === 1 && !t[0].correct;
+  });
+  const wordLogsToday = wordOrder.reduce((n, i) => n + (seen.get(i.id)?.today.length ?? 0), 0);
+  const words: WordPlan = {
+    review: wordReview,
+    supp: [],
+    main: freshWords,
+    again,
+    done: wordLogsToday,
+    left: wordReview.length + freshWords.length + again.length,
+  };
+
+  // ---- 文法（章の問題） ----
+  const gOrder = courseGrammarOrder(a.items);
+  const gNew = gOrder.filter((i) => !seen.has(i.id));
+  const gNewToday = gOrder.filter((i) => seen.get(i.id)?.first === today).length;
+  const freshGrammar = gNew.slice(0, Math.max(0, (studyDay ? pace.grammar : 0) - gNewToday));
+  const deru = a.items.filter((i): i is DeruItem => i.deck === "deru1000");
+  const redoneToday = (i: Item) => (seen.get(i.id)?.today ?? []).some((l) => l.mode !== "exam");
+  const examMissToday = (i: Item) => {
+    const s = seen.get(i.id);
+    return s !== undefined && s.last.mode === "exam" && s.last.day === today && !s.last.correct;
+  };
+  const gDoneToday = deru.reduce((n, i) => n + (seen.get(i.id)?.today ?? []).filter((l) => l.mode !== "exam").length, 0);
+  const gReviewedToday = deru.filter((i) => introducedBefore(i) && redoneToday(i)).length;
+  const gReviewCap = Math.round(pace.grammar * COURSE_GRAMMAR_REVIEW_RATE * restRate);
+  const reviewable = deru.filter((i) => {
+    const s = seen.get(i.id);
+    if (!s || redoneToday(i)) return false;
+    if (examMissToday(i)) return true;
+    if (s.first >= today) return false;
+    const c = a.cards.get(i.id);
+    return s.last.rating <= 2 || (c !== undefined && c.miss_count > 0 && c.due <= todayEnd) || (!studyDay && s.weekMiss);
+  });
+  const wrongLast = (i: Item) => Number(seen.get(i.id)?.last.correct === false);
+  // 今日のタイマー模試で間違えた問題は上限に関係なく解き直す。ほかは上限まで、最後に間違えた問題から
+  const exMiss = reviewable.filter(examMissToday);
+  const others = reviewable
+    .filter((i) => !examMissToday(i))
+    .sort((x, y) => wrongLast(y) - wrongLast(x) || weakFirst(x, y))
+    .slice(0, Math.max(0, gReviewCap - gReviewedToday));
+  const grammar: CourseGrammar = {
+    review: [...exMiss, ...others],
+    fresh: freshGrammar,
+    done: gDoneToday,
+    left: exMiss.length + others.length + freshGrammar.length,
+  };
+
+  // 今日から入る章（今日の新しい問題のうち、コースでまだ1問も解いていない章の最初）。先に解き方を読む
+  let startsChapter: CoursePlan["startsChapter"];
+  const started = new Set(gOrder.filter((i) => seen.has(i.id)).map((i) => i.chapter));
+  const newCh = (freshGrammar as DeruItem[]).find((i) => !started.has(i.chapter))?.chapter;
+  if (newCh) {
+    const ch = a.chapters.get(newCh);
+    startsChapter = { key: newCh, label: ch?.label ?? newCh, order: ch?.order ?? 0 };
+  }
+
+  // ---- タイマー模試（章の問題を全部出してから。1日1セット） ----
+  const sets = mockSets(a.items, a.chapters);
+  const doneSets = new Map<string, string>();
+  for (const run of examRuns(a.logs, a.items)) {
+    const d = localDay(run.startedAt);
+    if (run.answered >= run.total && d >= start && (!doneSets.has(run.setKey) || d < doneSets.get(run.setKey)!)) doneSets.set(run.setKey, d);
+  }
+  const openSets = sets.filter((s) => !doneSets.has(s.key));
+  const setsToday = [...doneSets.values()].filter((d) => d === today).length;
+  const chaptersLeft = gNew.length;
+  const mockCap = studyDay && chaptersLeft === 0 ? COURSE_MOCKS_PER_DAY : 0;
+  const mocks: MockPlan = {
+    total: sets.length,
+    finished: sets.length - openSets.length,
+    doneToday: setsToday,
+    left: Math.min(openSets.length, Math.max(0, mockCap - setsToday)),
+    next: openSets[0],
+  };
+
+  const finish = courseFinish(
+    today,
+    { words: wordsNew.length, grammar: gNew.length, mocks: openSets.length },
+    { words: freshWords.length, grammar: freshGrammar.length, mocks: mocks.left },
+    rows,
+  );
+
+  return {
+    day,
+    trialToday,
+    pace,
+    dayNo: dayDiff(start, today) + 1,
+    words,
+    grammar,
+    mocks,
+    startsChapter,
+    progress: {
+      words: { done: wordOrder.length - wordsNew.length, total: wordOrder.length },
+      grammar: { done: gOrder.length - gNew.length, total: gOrder.length },
+      mocks: { done: sets.length - openSets.length, total: sets.length },
+    },
+    finish,
+    trials: rows,
+  };
+}
+
+/** 単語の「もう少し進める」：次のコースで初めての語（1日の量の外） */
+export function courseExtraWords(a: Pick<CourseArgs, "items" | "logs" | "settings">, n = COURSE_EXTRA.words): KinfreItem[] {
+  const ids = courseSeenIds(a.logs, a.settings.courseStart);
+  return courseWordOrder(a.items)
+    .filter((i) => !ids.has(i.id))
+    .slice(0, n);
+}
+
+/** 文法の「もう少し進める」：次のコースで初めての章の問題 */
+export function courseExtraGrammar(a: Pick<CourseArgs, "items" | "logs" | "settings">, n = COURSE_EXTRA.grammar): DeruItem[] {
+  const ids = courseSeenIds(a.logs, a.settings.courseStart);
+  return courseGrammarOrder(a.items)
+    .filter((i) => !ids.has(i.id))
+    .slice(0, n);
+}
+
+function courseSeenIds(logs: ReviewLog[], start: string): Set<string> {
+  return new Set(logs.filter((l) => !l.retry && l.day >= start).map((l) => l.id));
+}
+
+/** 文法の1セット：解き直しを先に（まぜる）、そのあと新しい問題を本の順に */
+export function buildCourseGrammarSet(g: Pick<CourseGrammar, "review" | "fresh">, size: number, rng: Rng): Question[] {
+  const review = shuffle(
+    g.review.slice(0, size).map((i) => makeQuestion(i, [], "mc", rng, "due")),
+    rng,
+  );
+  const fresh = g.fresh.slice(0, size - review.length).map((i) => makeQuestion(i, [], "mc", rng, "new"));
+  return [...review, ...fresh];
+}

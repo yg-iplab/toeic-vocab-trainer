@@ -15,6 +15,13 @@ export function addDays(day: string, n: number): string {
   return localDay(new Date(y, m - 1, d + n, 12).getTime());
 }
 
+/** "YYYY-MM-DD" に月を足す（1/31 の1か月後は 2/28 のように、その月の終わりで止める）。v0.25〜 */
+export function addMonths(day: string, n: number): string {
+  const [y, m, d] = day.split("-").map(Number);
+  const last = new Date(y, m - 1 + n + 1, 0, 12).getDate();
+  return localDay(new Date(y, m - 1 + n, Math.min(d, last), 12).getTime());
+}
+
 /** from から to まで何日か（同じ日は0） */
 export function dayDiff(from: string, to: string): number {
   const t = (d: string) => {
