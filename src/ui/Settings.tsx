@@ -1,5 +1,5 @@
 // 設定（教材の読み込み・バックアップ・学習の設定）
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   backupFileName,
   buildBackup,
@@ -205,8 +205,14 @@ export function Settings({ store }: { store: Store }) {
     void audioSummary().then(setAudioSum);
   }, [store.audioKeys]);
 
+  // v0.26〜 続けて2か所を変えても先の変更が消えないように、まだ読み直していない変更も重ねる
+  const latest = useRef(s);
+  useEffect(() => {
+    latest.current = s;
+  }, [s]);
   const update = async (patch: Partial<SettingsT>) => {
-    await saveSettings({ ...s, ...patch });
+    latest.current = { ...latest.current, ...patch };
+    await saveSettings(latest.current);
     await store.reload();
   };
 
@@ -654,7 +660,7 @@ export function Settings({ store }: { store: Store }) {
         />
         <p className="sub">🔊 のボタンは、公式音声を読み込んだ語・問題では公式音声（「公式」）、それ以外は端末の読み上げ機能（「合成」）で鳴ります。速さは公式と合成で別々に決められます。iPhone で鳴らないときは、マナーモード（消音）を切ってください。</p>
       </section>
-      <p className="footer-note">TOEIC単語・文法トレーナー v0.25（個人用の非公式ツール）・教材データはこの端末の中だけにあります</p>
+      <p className="footer-note">TOEIC単語・文法トレーナー v0.26（個人用の非公式ツール）・教材データはこの端末の中だけにあります</p>
     </div>
   );
 }
@@ -682,6 +688,13 @@ function CourseSettings({ s, update }: { s: SettingsT; update: (patch: Partial<S
         コースの開始日
         <input type="date" value={s.courseStart} onChange={(e) => e.target.value && update({ courseStart: e.target.value })} />
       </label>
+      <label>
+        インプットの目標日（v0.26〜。空にすると使わない）
+        <input type="date" aria-label="インプットの目標日" value={s.inputGoal} onChange={(e) => update({ inputGoal: e.target.value })} />
+      </label>
+      <p className="sub">
+        開始日からこの日までは、単語（990点レベルを除く）と文法の章の問題を「周」で回します。1周目は全部、2周目からは前の周でまだ覚えていないもの（最後の答えが×か「難しい」）だけ。1周目は目標日の14日前、2周目は3日前、3周目からは目標日までに通すように、1日の量を「今の周の残り ÷ 残りの学習日」で毎朝決め直します。下の表の量とタイマー模試は、目標日のあとから使います。
+      </p>
       <CoursePaceTable />
       <h3>実力試しの予定</h3>
       <p className="sub">公式問題集を本番と同じ2時間通しで。前の回から1か月以上あけます（前の回が遅れたら、ホームの日付も自動で後ろへ）。終わったかどうかは「いまの実力の目安」に入れた点の、回の名前で見ます。</p>

@@ -162,16 +162,19 @@ export default function App() {
   const startCourseExtra = (step: "words" | "grammar") => {
     const { settings } = store;
     const a = { items: store.items, logs: store.logs, settings };
+    // v0.26〜 集中期間は今の周の続き（コースの計算が出す）。それより後は前と同じ
+    const c = makeCourse(Date.now());
+    const sprintExtra = c?.sprint ? c.extra : undefined;
     const questions =
       step === "words"
         ? buildPlanWordSet(
-            { review: [], supp: [], main: courseExtraWords(a), again: [], done: 0, left: 0 },
+            { review: [], supp: [], main: sprintExtra?.words ?? courseExtraWords(a), again: [], done: 0, left: 0 },
             wordPool(),
             deckSettings(settings, "kinfre").setSize,
             settings.format,
             Math.random,
           )
-        : buildCourseGrammarSet({ review: [], fresh: courseExtraGrammar(a) }, deckSettings(settings, "deru1000").setSize, Math.random);
+        : buildCourseGrammarSet({ review: [], fresh: sprintExtra?.grammar ?? courseExtraGrammar(a) }, deckSettings(settings, "deru1000").setSize, Math.random);
     if (questions.length === 0) return setScreen({ name: "home" });
     begin({ deck: step === "words" ? "kinfre" : "deru1000", mode: "daily", label: step === "words" ? "もう少し進める（単語）" : "もう少し進める（文法）", questions, plan: step, extra: true });
   };

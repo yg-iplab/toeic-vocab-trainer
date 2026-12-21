@@ -222,6 +222,8 @@ export type Settings = {
   coursePause: string; // YYYY-MM-DD。この日からコースの開始日の前日まで、アプリの演習を休む（公式問題集に集中する期間）
   courseStart: string; // YYYY-MM-DD
   trials: Trial[]; // 実力試し（公式問題集を2時間通しで解く予定。前の回から1か月以上あける）
+  inputGoal: string; // v0.26〜 YYYY-MM-DD。コースの開始日からこの日までは、単語と文法のインプットを周で回す（空なら使わない）
+  settingsRev?: number; // v0.26〜 保存した設定の版（古い既定の日付を新しい既定へ移すため。data/db.ts の getSettings）
 };
 
 /** 実力試しの1回（v0.25〜）。終わったかどうかは「いまの実力の目安」に入れた点（同じ回の名前）で見る */
@@ -229,13 +231,22 @@ export type Trial = { label: string; date: string };
 
 /**
  * 実力試しの予定の既定（2026-12-16 AI提案。設定で変えられる）
- * 公式13 TEST2 → 公式12 TEST1 → 公式12 TEST2 を5週ずつあける。公式12 TEST1 は 11/24 に途中まで解いたので、記憶が薄れるように後ろへ
+ * 公式13 TEST2 → 公式12 TEST1 → 公式12 TEST2 を5週ずつあける。
+ * v0.26〜 2/28 まではインプットの集中期間なので、1回目を 2/6 → 3/6 へ（2026-12-22）。公式12 TEST1 は 11/24 に途中まで解いたので、記憶が薄れるように後ろへ
  */
 export const DEFAULT_TRIALS: Trial[] = [
+  { label: "公式13 TEST2", date: "2027-03-06" },
+  { label: "公式12 TEST1", date: "2027-04-10" },
+  { label: "公式12 TEST2", date: "2027-05-15" },
+];
+/** v0.25 の既定（保存した設定がこれと同じなら、v0.26 で DEFAULT_TRIALS へ移す） */
+export const V025_TRIALS: Trial[] = [
   { label: "公式13 TEST2", date: "2027-02-06" },
   { label: "公式12 TEST1", date: "2027-03-13" },
   { label: "公式12 TEST2", date: "2027-04-17" },
 ];
+/** 設定の版。上げたら data/db.ts の getSettings に移し方を書く */
+export const SETTINGS_REV = 26;
 
 /** 模試・IPの種類（v0.10〜） */
 export type MockKind = "official" | "ip" | "other";
@@ -283,8 +294,10 @@ export const DEFAULT_SETTINGS: Settings = {
   backupPlace: DEFAULT_BACKUP_PLACE,
   course: true,
   coursePause: "2026-12-16",
-  courseStart: "2026-12-21",
+  courseStart: "2026-12-26", // v0.26〜 12/21 → 12/26（2026-12-22：12/26 から再開）
   trials: DEFAULT_TRIALS,
+  inputGoal: "2027-02-27", // v0.26〜 インプットの集中期間の終わり
+  settingsRev: 26,
 };
 
 /** 教材ごとに分かれている設定を取り出す */

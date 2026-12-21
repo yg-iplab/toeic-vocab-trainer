@@ -1,7 +1,7 @@
 // 端末内データベース（IndexedDB）。Dexie は IndexedDB を使いやすくする道具
 import Dexie, { type Table } from "dexie";
 import type { AudioRow, AudioSeg, CardState, ChapterInfo, Item, ReviewLog, Round, Settings, TipsDoc, UserNote } from "../types";
-import { DEFAULT_SETTINGS } from "../types";
+import { DEFAULT_SETTINGS, DEFAULT_TRIALS, SETTINGS_REV, V025_TRIALS, type Trial } from "../types";
 import { mergeChapters } from "./parseDeru";
 
 export type MetaRow = { key: string; value: unknown };
@@ -83,7 +83,23 @@ export async function setMeta(key: string, value: unknown) {
 
 export async function getSettings(): Promise<Settings> {
   const saved = await getMeta<Partial<Settings>>("settings", {});
-  return { ...DEFAULT_SETTINGS, ...saved };
+  return migrateSettings({ ...DEFAULT_SETTINGS, ...saved }, saved.settingsRev ?? 0);
+}
+
+const sameTrials = (a: Trial[], b: Trial[]) => a.length === b.length && a.every((t, k) => t.label === b[k].label && t.date === b[k].date);
+
+/**
+ * 保存した設定が古い版のとき、古い既定のままの日付だけを新しい既定へ移す（自分で変えた日付はそのまま）。
+ * v0.26（2026-12-22）：コースの開始日 12/21 → 12/26、実力試し 2/6・3/13・4/17 → 3/6・4/10・5/15
+ */
+export function migrateSettings(s: Settings, rev: number): Settings {
+  if (rev >= SETTINGS_REV) return s;
+  const out = { ...s, settingsRev: SETTINGS_REV };
+  if (rev < 26) {
+    if (out.courseStart === "2026-12-21") out.courseStart = DEFAULT_SETTINGS.courseStart;
+    if (sameTrials(out.trials, V025_TRIALS)) out.trials = DEFAULT_TRIALS;
+  }
+  return out;
 }
 
 export async function saveSettings(s: Settings) {

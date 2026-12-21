@@ -19,12 +19,12 @@ import {
   type CoursePlan,
 } from "../src/srs/course";
 import { applyReview, makeScheduler } from "../src/srs/scheduler";
-import { DEFAULT_SETTINGS, DEFAULT_TRIALS, type CardState, type ChapterInfo, type Item, type MockScore, type Mode, type Rating, type ReviewLog } from "../src/types";
+import { DEFAULT_SETTINGS, DEFAULT_TRIALS, V025_TRIALS, type CardState, type ChapterInfo, type Item, type MockScore, type Mode, type Rating, type ReviewLog } from "../src/types";
 import { fakeDeruItem, fakeItem } from "./helpers";
 
 const scheduler = makeScheduler(0.9);
 const d = (day: string, hour = 8) => new Date(`${day}T${String(hour).padStart(2, "0")}:00:00`).getTime();
-const SETTINGS = { courseStart: "2026-12-21", coursePause: "2026-12-16", trials: DEFAULT_TRIALS };
+const SETTINGS = { courseStart: "2026-12-21", coursePause: "2026-12-16", trials: V025_TRIALS }; // v0.25 の動き（集中期間なし）
 
 const level = (from: number, to: number, section: string) => Array.from({ length: to - from + 1 }, (_, k) => fakeItem(from + k, { section }));
 const supp = (part: string, n: number, base: number) =>
@@ -59,8 +59,15 @@ class World {
 }
 
 describe("コースの期間", () => {
-  it("12/16〜12/20 はお休み、12/21 からコース。切ったら使わない", () => {
+  it("v0.26 の既定：12/16〜12/25 はお休み、12/26 からコース。目標日は 2/27、実力試しは 3/6 から", () => {
     const s = { ...DEFAULT_SETTINGS };
+    expect(["2026-12-21", "2026-12-25", "2026-12-26"].map((x) => courseState(s, d(x)))).toEqual(["pause", "pause", "course"]);
+    expect(s.inputGoal).toBe("2027-02-27");
+    expect(DEFAULT_TRIALS.map((t) => t.date)).toEqual(["2027-03-06", "2027-04-10", "2027-05-15"]);
+  });
+
+  it("12/16〜12/20 はお休み、12/21 からコース。切ったら使わない", () => {
+    const s = { ...DEFAULT_SETTINGS, courseStart: "2026-12-21" };
     expect(["2026-12-15", "2026-12-16", "2026-12-20", "2026-12-21", "2027-03-01"].map((x) => courseState(s, d(x)))).toEqual([null, "pause", "pause", "course", "course"]);
     expect(courseState({ ...s, course: false }, d("2026-12-21"))).toBeNull();
     expect(courseState({ ...s, coursePause: "" }, d("2026-12-18"))).toBeNull(); // お休みの日を空にしたら、開始日まで前のまま
@@ -202,10 +209,10 @@ describe("実力試し", () => {
   });
 
   it("既定は 2/6・3/13・4/17。点を入れたら ✅、前の回が遅れたら、次は1か月あけて後ろへ", () => {
-    const rows = trialRows(DEFAULT_TRIALS, [], "2026-12-16");
+    const rows = trialRows(V025_TRIALS, [], "2026-12-16");
     expect(rows.map((r) => r.date)).toEqual(["2027-02-06", "2027-03-13", "2027-04-17"]);
     expect(nextTrial(rows)?.trial.label).toBe("公式13 TEST2");
-    const late = trialRows(DEFAULT_TRIALS, [score("公式13 T2", "2027-02-20")], "2026-12-16");
+    const late = trialRows(V025_TRIALS, [score("公式13 T2", "2027-02-20")], "2026-12-16");
     expect(late.map((r) => [r.date, r.doneOn ?? "", r.shifted])).toEqual([
       ["2027-02-06", "2027-02-20", false],
       ["2027-03-20", "", true],
@@ -215,7 +222,7 @@ describe("実力試し", () => {
   });
 
   it("お休みの前の点（11/24 の途中まで）と IP は、終わった印にしない", () => {
-    const rows = trialRows(DEFAULT_TRIALS, [score("公式12 TEST1", "2026-11-24"), score("公式13 TEST2", "2027-02-06", "ip")], "2026-12-16");
+    const rows = trialRows(V025_TRIALS, [score("公式12 TEST1", "2026-11-24"), score("公式13 TEST2", "2027-02-06", "ip")], "2026-12-16");
     expect(rows.every((r) => !r.doneOn)).toBe(true);
   });
 
@@ -231,7 +238,7 @@ describe("実力試し", () => {
 
 describe("終わる見込み", () => {
   it("今日の残りを今日に、そのあとは学習日（日曜・実力試しの日を除く）ごとに1日の量ずつ", () => {
-    const rows = trialRows(DEFAULT_TRIALS, [], "2026-12-16");
+    const rows = trialRows(V025_TRIALS, [], "2026-12-16");
     // 12/21（月）に 20、のこり 100 → 火〜土で 100（12/26）
     expect(courseFinish("2026-12-21", { words: 120, grammar: 0, mocks: 0 }, { words: 20, grammar: 0, mocks: 0 }, rows).words).toBe("2026-12-26");
     // 120 なら日曜をとばして 12/28（月）

@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { examLimitMs, formatMinSec, type MockSet } from "../data/exam";
 import { daysUntil, formatDayJa, localDay } from "../lib/date";
-import { COURSE_EXTRA, COURSE_PACES, paceOn, type CoursePlan, type TrialRow } from "../srs/course";
+import { COURSE_EXTRA, COURSE_PACES, inSprint, paceOn, type CoursePlan, type SprintDeck, type TrialRow } from "../srs/course";
 import { secPerAnswer } from "../srs/plan";
 import { deckSettings, type KinfreFormat, type TipsDoc } from "../types";
 import { about, mainLabel, Step } from "./Plan";
@@ -28,9 +28,15 @@ export function PauseCard({ store }: { store: Store }) {
       <p>
         <b>アプリの演習はお休みです。</b>いまは公式問題集の見直しに集中する期間です。
       </p>
-      <p className="sub">
-        {formatDayJa(start)} から「基礎固めコース」を始めます：単語と文法を本の順に1からもう一度。1日 新しい語{p.words}・新しい問題{p.grammar}で、アプリは約{p.minutes}分（{p.note}）。これまでの記録は残っています。
-      </p>
+      {inSprint(start, start, settings.inputGoal) ? (
+        <p className="sub">
+          {formatDayJa(start)} から「基礎固めコース」を始めます：{formatDayJa(settings.inputGoal)}までに、単語と文法を本の順に何周か通します（1周目は全部、2周目からはまだ覚えていないものだけ）。1日の量は、残り ÷ 残りの日数で毎日アプリが決めます。これまでの記録は残っています。
+        </p>
+      ) : (
+        <p className="sub">
+          {formatDayJa(start)} から「基礎固めコース」を始めます：単語と文法を本の順に1からもう一度。1日 新しい語{p.words}・新しい問題{p.grammar}で、アプリは約{p.minutes}分（{p.note}）。これまでの記録は残っています。
+        </p>
+      )}
     </section>
   );
 }
@@ -74,6 +80,9 @@ export function CourseCard({
 
   const head =
     day === "trial" ? "（実力試しの日：復習だけ）" : day === "rest" ? "（日曜：今週のミスの総復習）" : `（基礎固め ${course.dayNo}日目）`;
+  const sp = course.sprint;
+  const wordsExtra = sp ? course.extra.words.length > 0 : wordsNewLeft > 0;
+  const grammarExtra = sp ? course.extra.grammar.length > 0 : grammarNewLeft > 0;
 
   return (
     <section className={`card plan-card course-card ${allDone ? "done-today" : ""}`} aria-label="今日の学習">
@@ -87,6 +96,12 @@ export function CourseCard({
         </p>
       )}
 
+      {sp ? (
+        <div className="course-progress" role="group" aria-label="インプットの周">
+          {hasWords && <SprintLine name="単語" unit="語" d={sp.words} now={now} />}
+          {hasDeru && <SprintLine name="文法" unit="問" d={sp.grammar} now={now} />}
+        </div>
+      ) : (
       <div className="course-progress" role="group" aria-label="基礎固めの第1周">
         {hasWords && (
           <p className="sub">
@@ -101,6 +116,7 @@ export function CourseCard({
           </p>
         )}
       </div>
+      )}
 
       <ol className="plan-steps">
         {hasWords && (
@@ -110,7 +126,8 @@ export function CourseCard({
                 <p className="sub">
                   {[
                     words.review.length && `復習 ${words.review.length}`,
-                    words.main.length && `${mainLabel(words.main).replace("本編の新しい語", "新しい語")} ${words.main.length}`,
+                    words.main.length &&
+                      (sp && sp.words.no > 1 ? `${sp.words.no}周目 ${words.main.length}` : `${mainLabel(words.main).replace("本編の新しい語", "新しい語")} ${words.main.length}`),
                     words.again.length && `今日のミスをもう一度 ${words.again.length}`,
                   ]
                     .filter(Boolean)
@@ -129,9 +146,9 @@ export function CourseCard({
                 </button>
               </>
             ) : (
-              wordsNewLeft > 0 && (
+              wordsExtra && (
                 <button className="btn ghost" onClick={onWordsExtra}>
-                  余裕があれば、もう少し進める（新しい語{COURSE_EXTRA.words}）
+                  余裕があれば、もう少し進める（{sp ? `${sp.words.no}周目の続き ${course.extra.words.length}語` : `新しい語${COURSE_EXTRA.words}`}）
                 </button>
               )
             )}
@@ -169,7 +186,7 @@ export function CourseCard({
             {grammar.left > 0 ? (
               <>
                 <p className="sub">
-                  {[grammar.review.length && `解き直し ${grammar.review.length}`, grammar.fresh.length && `新しい問題 ${grammar.fresh.length}`].filter(Boolean).join("・")}（
+                  {[grammar.review.length && `解き直し ${grammar.review.length}`, grammar.fresh.length && `${sp && sp.grammar.no > 1 ? `${sp.grammar.no}周目` : "新しい問題"} ${grammar.fresh.length}`].filter(Boolean).join("・")}（
                   {about(grammar.left * deruSec)}）
                 </p>
                 <button className="btn big" onClick={onGrammar}>
@@ -177,9 +194,9 @@ export function CourseCard({
                 </button>
               </>
             ) : (
-              grammarNewLeft > 0 && (
+              grammarExtra && (
                 <button className="btn ghost" onClick={onGrammarExtra}>
-                  余裕があれば、もう少し進める（新しい問題{COURSE_EXTRA.grammar}）
+                  余裕があれば、もう少し進める（{sp ? `${sp.grammar.no}周目の続き ${course.extra.grammar.length}問` : `新しい問題${COURSE_EXTRA.grammar}`}）
                 </button>
               )
             )}
@@ -193,12 +210,36 @@ export function CourseCard({
         </p>
       )}
       <p className="hint">
-        {day === "study"
+        {sp
+          ? day === "study"
+            ? `${dayLabel(sp.goal, now)}までのインプット期間：1周目は全部、2周目からは前の周でまだ覚えていない語・問題だけを本の順に。1日の量は「今の周の残り ÷ 目標日までの学習日」で毎朝決め直します（できなかった日の分は残りの日に割り振ります。日曜は総復習）。今日の分を終えれば間に合います。余った時間は公式13 TEST1 の読み込み・聞き込みへ。`
+            : "新しい語・問題は出ません。この1週間に間違えた語・問題と、時期が来た復習だけです。"
+          : day === "study"
           ? `この時期の1日：新しい語${pace.words}・新しい問題${pace.grammar}、アプリは約${pace.minutes}分（${pace.note}）。できなかった日の分は次の日に足しません（終わる日が後ろへずれるだけ）。余った時間は公式問題集の読み込みへ。`
           : "新しい語・問題は出ません。この1週間に間違えた語・問題と、時期が来た復習だけです。"}
       </p>
       {tips && <TipsSheet doc={tips} onClose={() => setTips(null)} />}
     </section>
+  );
+}
+
+/** 集中期間の1行：今の周・進み具合・目標日・今日の量 */
+function SprintLine({ name, unit, d, now }: { name: string; unit: string; d: SprintDeck; now: number }) {
+  if (d.complete)
+    return (
+      <p className="sub">
+        {name} <b>✅ インプット完了</b>（{d.ended.length}周で全部覚えました。あとは復習だけ）
+      </p>
+    );
+  const prev = d.ended.length ? `（${d.ended.map((e) => `${e.no}周目 ${e.size}${unit}は${dayLabel(e.day, now)}に終了`).join("・")}）` : "";
+  return (
+    <p className="sub">
+      {name} <b>{d.no}周目</b> {d.done} / {d.total}
+      {unit}・目標 {dayLabel(d.end, now)}
+      {d.quota > 0 && `・今日 ${d.quota}${unit}`}
+      {d.no === 1 ? "" : "（まだ覚えていないものだけ）"}
+      {prev}
+    </p>
   );
 }
 

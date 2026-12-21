@@ -1,4 +1,4 @@
-// v0.25：基礎固めコースを実際の画面で（12/16〜12/20 のお休み → 12/21 から本の順に1から → 日曜は総復習・実力試しの予定）
+// v0.26：基礎固めコースを実際の画面で（12/25 までお休み → 12/26 から 2/27 までインプットを周で回す → 日曜は総復習・実力試しの予定）
 // 教材の文は使わず、架空の語と問題と解き方だけ
 import { expect, test, type Page } from "@playwright/test";
 
@@ -80,89 +80,84 @@ async function solveWords(page: Page): Promise<number> {
   return total;
 }
 
-test("v0.25 基礎固めコース：12/16〜20 はお休み、12/21 から本の順に1から。日曜は総復習。実力試しの予定", async ({ page }) => {
+test("v0.26 基礎固めコース：12/25 まではお休み、12/26 から 2/27 までインプットを周で回す。日曜は総復習。実力試しは 3/6 から", async ({ page }) => {
   page.on("dialog", (d) => d.accept());
-  await page.clock.setFixedTime(new Date("2026-12-16T09:00:00+09:00"));
+  await page.clock.setFixedTime(new Date("2026-12-22T09:00:00+09:00"));
   await page.goto("./");
   await page.getByRole("button", { name: "設定", exact: true }).click();
   await expect(page.getByLabel("基礎固めコースで「今日の学習」を組む")).toBeChecked();
-  await expect(page.getByLabel("コースの開始日")).toHaveValue("2026-12-21");
+  await expect(page.getByLabel("コースの開始日")).toHaveValue("2026-12-26");
+  await expect(page.getByLabel("インプットの目標日")).toHaveValue("2027-02-27");
   await page.locator("label", { hasText: "教材データを読み込む" }).locator("input[type=file]").setInputFiles(FILES);
   await expect(page.getByText("40語を読み込みました")).toBeVisible();
   await page.getByRole("button", { name: "ホーム", exact: true }).click();
 
-  // 12/16：お休み。教材ごとの今日の学習も、試験日までの計画も出さない
+  // 12/22：お休み。12/26 から周で回すことを知らせる
   const card = page.locator(".plan-card");
   await expect(card).toContainText("アプリの演習はお休みです");
-  await expect(card).toContainText("12/21（月） から「基礎固めコース」");
-  await expect(page.getByRole("button", { name: /今日の学習（/ })).toBeHidden();
+  await expect(card).toContainText("12/26（土） から「基礎固めコース」");
+  await expect(card).toContainText("2/27（土）までに、単語と文法を本の順に何周か");
   await expect(page.getByRole("button", { name: /単語をやる|文法の復習をやる/ })).toHaveCount(0);
-  await expect(page.locator(".exam")).toContainText("TOEIC 12/19（土）");
   const trials = page.locator(".trial-card li");
   await expect(trials).toHaveCount(3);
-  await expect(trials.first()).toContainText("公式13 TEST2");
-  await expect(trials.first()).toContainText("2027年2/6（土）・あと52日");
+  await expect(trials.first()).toContainText("2027年3/6（土）・あと74日");
   await page.screenshot({ path: "test-results/course_01_pause.png", fullPage: true });
 
-  // 12/21：1日目。単語は1番から20語、文法は第1章の1問目から10問（先に解き方を読む）
-  await go(page, "2026-12-21");
-  await expect(page.locator(".exam")).toContainText("次の実力試し：公式13 TEST2・2/6（土）");
+  // 12/26：1日目。周の様子と今日の量（単語 40 ÷ 2/6 までの37学習日 → 下限の10、文法 12 → 下限の5）
+  await go(page, "2026-12-26");
   await expect(card).toContainText("基礎固め 1日目");
-  await expect(card).toContainText("単語 第1周 0 / 40語");
-  await expect(card).toContainText("600点レベル 20");
-  await expect(card).toContainText("新しい問題 10");
+  await expect(card).toContainText("単語 1周目 0 / 40語・目標 2027年2/6（土）・今日 10語");
+  await expect(card).toContainText("文法 1周目 0 / 12問・目標 2027年2/6（土）・今日 5問");
+  await expect(card).toContainText("600点レベル 10");
+  await expect(card).toContainText("新しい問題 5");
   await expect(card).toContainText("今日から 第1章 テスト用の章A");
-  await card.getByRole("button", { name: "📖 解き方を読む" }).click();
-  await expect(page.getByRole("dialog", { name: /第1章《テスト》/ })).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "✕ 閉じる" }).click();
+  await expect(card).toContainText("公式13 TEST1 の読み込み・聞き込み");
   await page.screenshot({ path: "test-results/course_02_day1.png", fullPage: true });
 
-  // 文法：1問だけ間違える → 新しい問題は本の順
-  await card.getByRole("button", { name: "文法をやる（10問）" }).click();
-  const nos = await solveGrammar(page, 3);
-  expect(nos.slice(0, 10)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  // 文法：3番だけ間違える。今日の分のあと「1周目の続き」で残りの7問 → 1周目が終わり、3番だけの2周目
+  await card.getByRole("button", { name: "文法をやる（5問）" }).click();
+  expect((await solveGrammar(page, 3)).slice(0, 5)).toEqual([1, 2, 3, 4, 5]);
   await page.getByRole("button", { name: "ホームへ" }).click();
-  await expect(card).toContainText("✅ 文法");
-  await expect(card.getByRole("button", { name: "余裕があれば、もう少し進める（新しい問題5）" })).toBeVisible();
+  await card.getByRole("button", { name: "余裕があれば、もう少し進める（1周目の続き 5問）" }).click();
+  expect(await solveGrammar(page)).toEqual([6, 7, 8, 9, 10]);
+  await page.getByRole("button", { name: "ホームへ" }).click();
+  await card.getByRole("button", { name: "余裕があれば、もう少し進める（1周目の続き 2問）" }).click();
+  expect(await solveGrammar(page)).toEqual([11, 12]);
+  await page.getByRole("button", { name: "ホームへ" }).click();
+  await expect(card).toContainText("文法 2周目 0 / 1問");
+  await expect(card).toContainText("1周目 12問は12/26（土）に終了");
 
-  // 単語：めくるで20語
+  // 単語：めくるで10語
   await card.getByRole("button", { name: "めくる" }).click();
-  for (let set = 0; set < 2; set++) {
-    await card.getByRole("button", { name: "単語をやる（10語）" }).click();
-    expect(await solveWords(page)).toBe(10);
-    await page.getByRole("button", { name: "ホームへ" }).click();
-  }
-  await expect(card.getByText("✅ 今日の分は終わりました")).toBeVisible();
-  await expect(card).toContainText("単語 第1周 20 / 40語");
-  await expect(card).toContainText("ごろ終わる見込み");
-
-  // 12/22（火）：昨日の分は足さない。単語は21番から、文法は昨日間違えた1問の解き直しが先
-  await go(page, "2026-12-22");
-  await expect(card).toContainText("基礎固め 2日目");
-  await expect(card).toContainText("新しい語 20"); // 600点 10・730点 10 なので「新しい語」
-  await expect(card).toContainText("解き直し 1・新しい問題 2");
-  await card.getByRole("button", { name: "文法をやる（3問）" }).click();
-  expect(await solveGrammar(page)).toEqual([3, 11, 12]);
+  await card.getByRole("button", { name: "単語をやる（10語）" }).click();
+  expect(await solveWords(page)).toBe(10);
   await page.getByRole("button", { name: "ホームへ" }).click();
-
-  // 12/23（水）：章の問題が終わったので、タイマー模試を1セット
-  await go(page, "2026-12-23");
-  await expect(card).toContainText("タイマー模試");
-  await expect(card.getByRole("button", { name: "テスト模試 セット1をはじめる（3問）" })).toBeVisible();
+  await expect(card.getByText("✅ 今日の分は終わりました")).toBeVisible();
+  await expect(card).toContainText("単語 1周目 10 / 40語");
 
   // 12/27（日）：新しい語・問題は出さず、この週のミスの総復習
   await go(page, "2026-12-27");
   await expect(card).toContainText("日曜：今週のミスの総復習");
-  await expect(card.locator(".plan-steps")).not.toContainText(/新しい語 \d|新しい問題 \d/);
-  await expect(card).toContainText("新しい語・問題は出ません");
+  await expect(card.locator(".plan-steps")).not.toContainText(/新しい語 \d|新しい問題 \d|周目 \d/);
   await page.screenshot({ path: "test-results/course_03_sunday.png", fullPage: true });
 
-  // 設定：実力試しの日付を変えるとホームも変わる。コースを切ると、教材ごとの今日の学習に戻る
+  // 12/28（月）：単語は11番から。文法は2周目の3番
+  await go(page, "2026-12-28");
+  await expect(card).toContainText("基礎固め 3日目");
+  await expect(card).toContainText("2周目 1");
+  await card.getByRole("button", { name: "文法をやる（1問）" }).click();
+  expect(await solveGrammar(page)).toEqual([3]);
+  await page.getByRole("button", { name: "ホームへ" }).click();
+  await expect(card).toContainText("文法 ✅ インプット完了");
+
+  // 設定：実力試しの日付を変えるとホームも変わる。目標日を空にすると v0.25 のコース、コースを切ると教材ごとの今日の学習
   await page.getByRole("button", { name: "設定", exact: true }).click();
-  await page.getByLabel("実力試し1の日付").fill("2027-01-30");
+  await page.getByLabel("実力試し1の日付").fill("2027-03-20");
+  await page.getByLabel("インプットの目標日").fill("");
   await page.getByRole("button", { name: "ホーム", exact: true }).click();
-  await expect(page.locator(".exam")).toContainText("次の実力試し：公式13 TEST2・1/30（土）");
-  await expect(trials.nth(1)).toContainText("2027年3/13（土）");
+  await expect(trials.first()).toContainText("2027年3/20（土）");
+  await expect(trials.nth(1)).toContainText("2027年4/20（火）");
+  await expect(card).toContainText("単語 第1周");
   await page.getByRole("button", { name: "設定", exact: true }).click();
   await page.getByLabel("基礎固めコースで「今日の学習」を組む").click();
   await page.getByRole("button", { name: "ホーム", exact: true }).click();
